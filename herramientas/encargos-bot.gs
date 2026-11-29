@@ -431,7 +431,6 @@ function encMarcarEntregado(chat, id) {
 // Ella escribe (o graba un audio) como habla: «Natalia llevó aros de corazones y me debe 6 lucas».
 // Gemini lo convierte en acciones sobre la lista de encargos; el bot las guarda al tiro y ofrece «Deshacer».
 
-var ENC_GEM_MODELOS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
 var ENC_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
 function encPromptSistema() {
@@ -480,27 +479,80 @@ function encContexto(lista) {
     });
 }
 
-function encGemini(partes) {
-  var key = encProp('GEMINI_KEY'), ultimo = '';
-  for (var i = 0; i < ENC_GEM_MODELOS.length; i++) {
-    var m = ENC_GEM_MODELOS[i];
-    var gen = { temperature: 0.1, responseMimeType: 'application/json' };
-    if (/^gemini-2\.5-flash$/.test(m)) gen.thinkingConfig = { thinkingBudget: 0 };   // más rápido
-    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(key), {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      payload: JSON.stringify({ systemInstruction: { parts: [{ text: encPromptSistema() }] }, contents: [{ role: 'user', parts: partes }], generationConfig: gen })
+/* Pregunta a Google qué modelos Gemini hay HOY con esta clave y los ordena: primero el alias
+   «flash-latest» (siempre apunta al más nuevo), luego los Flash estables del más nuevo al más antiguo,
+   después los Flash-Lite y al final los de prueba (preview/exp). Se guarda 6 horas. */
+function encGemModelos(refrescar) {
+  var cache = CacheService.getScriptCache();
+  if (!refrescar) { var c = cache.get('gem_modelos'); if (c) return JSON.parse(c); }
+  var key = encProp('GEMINI_KEY'), nombres = [], token = '';
+  for (var vuelta = 0; vuelta < 5; vuelta++) {
+    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000' + (token ? '&pageToken=' + encodeURIComponent(token) : '') + '&key=' + encodeURIComponent(key), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('Google no entregó la lista de modelos (' + r.getResponseCode() + '): ' + encErrorGoogle(r) + ' — revisa la propiedad GEMINI_KEY.');
+    var d = JSON.parse(r.getContentText());
+    (d.models || []).forEach(function (m) {
+      var n = String(m.name || '').replace(/^models\//, '');
+      if ((m.supportedGenerationMethods || []).indexOf('generateContent') === -1) return;
+      if (!/^gemini/.test(n) || !/flash/.test(n)) return;
+      if (/pro|image|tts|audio|live|embedding|vision|robotic|computer|nano|thinking/.test(n)) return;
+      nombres.push(n);
     });
-    var c = r.getResponseCode();
-    if (c === 200) {
-      try {
-        var t = JSON.parse(r.getContentText()).candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
-        return JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-      } catch (e) { ultimo = 'respuesta rara de ' + m; continue; }
-    }
-    ultimo = m + ' → ' + c;
-    if (c === 400 || c === 401 || c === 403) { if (!/not found|not supported|thinking/i.test(r.getContentText())) break; }
+    token = d.nextPageToken || '';
+    if (!token) break;
   }
-  throw new Error(ultimo);
+  var version = function (n) { var m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  var puntaje = function (n) {
+    var lite = /lite/.test(n), prueba = /preview|exp/.test(n), alias = /latest/.test(n);
+    return (alias ? 0 : 10) + (lite ? 100 : 0) + (prueba ? 300 : 0) - version(n);
+  };
+  nombres.sort(function (a, b) { return puntaje(a) - puntaje(b) || (a < b ? -1 : 1); });
+  if (!nombres.length) throw new Error('Tu clave de Gemini no tiene modelos Flash disponibles.');
+  cache.put('gem_modelos', JSON.stringify(nombres), 21600);
+  return nombres;
+}
+
+function encErrorGoogle(r) {
+  try { return String(JSON.parse(r.getContentText()).error.message || '').slice(0, 140); } catch (e) { return String(r.getContentText()).slice(0, 140); }
+}
+
+function encGemini(partes, refrescado) {
+  var key = encProp('GEMINI_KEY'), errores = [];
+  var modelos = encGemModelos(refrescado);
+  for (var i = 0; i < modelos.length && i < 8; i++) {
+    var m = modelos[i];
+    // pensar poco = responder rápido (cada generación lo pide distinto; si un modelo no lo acepta, se reintenta sin eso)
+    var pensar = /2\.5-flash(?!-lite)/.test(m) ? { thinkingBudget: 0 } : /^gemini-2\./.test(m) ? null : { thinkingLevel: 'low' };
+    if (CacheService.getScriptCache().get('sinpensar_' + m)) pensar = null;
+    for (var intento = 0; intento < 2; intento++) {
+      var gen = { temperature: 0.1, responseMimeType: 'application/json' };
+      if (pensar && intento === 0) gen.thinkingConfig = pensar;
+      var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(key), {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        payload: JSON.stringify({ systemInstruction: { parts: [{ text: encPromptSistema() }] }, contents: [{ role: 'user', parts: partes }], generationConfig: gen })
+      });
+      var c = r.getResponseCode();
+      if (c === 200) {
+        try {
+          var t = JSON.parse(r.getContentText()).candidates[0].content.parts.map(function (p) { return p.thought ? '' : (p.text || ''); }).join('');
+          var res = JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+          res._modelo = m;
+          return res;
+        } catch (e) { errores.push(m + ': respuesta rara'); break; }
+      }
+      var msj = encErrorGoogle(r);
+      if (c === 400 && pensar && intento === 0 && /think/i.test(msj)) { CacheService.getScriptCache().put('sinpensar_' + m, '1', 21600); continue; }   // no acepta el ajuste de pensamiento: otra vez sin él
+      errores.push(m + ' → ' + c);
+      if (c === 404) {   // ya no existe: se saca de la lista guardada para no probarlo en cada mensaje
+        var cache = CacheService.getScriptCache(), l = JSON.parse(cache.get('gem_modelos') || '[]').filter(function (x) { return x !== m; });
+        if (l.length) cache.put('gem_modelos', JSON.stringify(l), 21600);
+      }
+      if ((c === 400 && /api key|API_KEY/i.test(msj)) || c === 401 || c === 403) throw new Error('la clave de Gemini no sirve (' + c + '): ' + msj);
+      break;   // 404 (ya no existe), 429 (sin cuota), 5xx (ocupado)… → siguiente modelo
+    }
+  }
+  // si todos fallaron con la lista guardada, la pide de nuevo a Google una vez
+  if (!refrescado) { CacheService.getScriptCache().remove('gem_modelos'); return encGemini(partes, true); }
+  throw new Error(errores.join(' · '));
 }
 
 /* Memoria corta por chat (10 min) para que entienda correcciones y respuestas a sus preguntas. */
@@ -659,11 +711,14 @@ function encDeshacer(chat, token) {
 /* Prueba el modo rápido desde el editor (no guarda nada): ▶ Ejecutar encargosProbarIA */
 function encargosProbarIA() {
   if (!encProp('GEMINI_KEY')) { Logger.log('⚠️ Falta la propiedad GEMINI_KEY.'); return; }
+  try { Logger.log('Modelos disponibles (en orden de uso): ' + encGemModelos(true).join(', ')); }
+  catch (e) { Logger.log('❌ ' + e.message); return; }
   var lista = encLeerEncargos() || [];
   ['Natalia pidió aros de corazones rojos para el viernes, 8 lucas', 'Natalia llevó aros de corazones y me debe 6 lucas', '¿quién me debe plata?'].forEach(function (t) {
     try {
       var r = encGemini([{ text: 'ENCARGOS (JSON):\n' + JSON.stringify(encContexto(lista)) + '\n\nMENSAJE NUEVO:\n' + t }]);
-      Logger.log('«' + t + '» → ' + JSON.stringify(r));
+      var mod = r._modelo; delete r._modelo;
+      Logger.log('✅ [' + mod + '] «' + t + '» → ' + JSON.stringify(r));
     } catch (e) { Logger.log('❌ ' + e.message); }
   });
 }
