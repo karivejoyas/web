@@ -28,8 +28,9 @@
 //  6) En Telegram abre tu bot, escribe /start y después la palabra secreta.
 //     Cada persona que lo vaya a usar hace lo mismo una vez.
 //
-//  MODO RÁPIDO CON GEMINI (opcional, recomendado)
-//  Agrega la propiedad  GEMINI_KEY  (tu clave de Gemini, de aistudio.google.com/apikey).
+//  MODO RÁPIDO CON IA (opcional, recomendado)
+//  Agrega la propiedad  GROQ_KEY  (la más rápida, gratis en console.groq.com/keys) y/o
+//  GEMINI_KEY  (aistudio.google.com/apikey). Con las dos, Groq va primero y Gemini de respaldo.
 //  Desde ahí se le puede escribir o mandar un audio como se habla:
 //     «Natalia llevó aros de corazones y me debe 6 lucas»
 //  y lo anota solo, con un botón «Deshacer». /nuevo sigue funcionando paso a paso.
@@ -236,7 +237,7 @@ function encProcesar(u) {
   var est = encEstado(chat);
   if (!est) {
     // MODO RÁPIDO: sin conversación abierta, el mensaje (texto, audio o foto con texto) lo entiende Gemini
-    if (msg && encProp('GEMINI_KEY') && (texto || msg.caption || msg.voice || msg.audio)) { encRapido(chat, msg); return; }
+    if (msg && (encProp('GROQ_KEY') || encProp('GEMINI_KEY')) && (texto || msg.caption || msg.voice || msg.audio)) { encRapido(chat, msg); return; }
     if (msg && msg.photo && !msg.caption) { encDecir(chat, '📷 Mándame la foto <b>con un texto</b> que diga de quién es (ej: «foto del encargo de Natalia») y la adjunto.'); return; }
     encDecir(chat, '¿Qué quieres hacer?', [[{ text: '📝 Anotar encargo', callback_data: 'nuevo' }], [{ text: '📋 Ver pendientes', callback_data: 'ver' }, { text: '✅ Marcar entregado', callback_data: 'entregar' }]]);
     return;
@@ -245,7 +246,7 @@ function encProcesar(u) {
 }
 
 function encAyuda() {
-  if (!encProp('GEMINI_KEY')) return 'Escribe /nuevo para anotar un encargo, /pendientes para verlos o /entregado para marcar uno como entregado.';
+  if (!encProp('GROQ_KEY') && !encProp('GEMINI_KEY')) return 'Escribe /nuevo para anotar un encargo, /pendientes para verlos o /entregado para marcar uno como entregado.';
   return '✍️ <b>Escríbeme como hablas</b> (o mándame un audio 🎤) y lo anoto solo. Por ejemplo:\n\n' +
     '• <i>Natalia pidió aros de corazones rojos para el viernes, 8 lucas</i>\n' +
     '• <i>Natalia llevó los aros de corazones y me debe 6 lucas</i>\n' +
@@ -515,58 +516,117 @@ function encErrorGoogle(r) {
   try { return String(JSON.parse(r.getContentText()).error.message || '').slice(0, 140); } catch (e) { return String(r.getContentText()).slice(0, 140); }
 }
 
-var ENC_GEM_PLAZO = 40000;   // tope por mensaje: si Gemini no contesta en 40 s, se avisa en vez de quedarse colgado
-var ENC_DEBUG = false;        // encargosProbarIA lo activa para anotar cada intento con su tiempo
+// ------------------------------------------------------------ motor de IA: Groq (rápido) + Gemini (respaldo)
+// Se prueban los modelos en orden y el bot APRENDE: los que responden rápido suben, los lentos o saturados
+// bajan al final por un rato. Si uno falla, salta al siguiente.
+var ENC_PLAZO = 40000;   // tope por mensaje (entre intentos)
+var ENC_DEBUG = false;   // encargosProbarIA lo activa para anotar cada intento con su tiempo
+var ENC_GROQ = 'https://api.groq.com/openai/v1';
 
-/* Formas de pedirle que piense poco (más rápido). Cada generación de Gemini acepta una distinta:
-   se prueban en orden y se recuerda la que sirvió para cada modelo. */
-function encFormasPensar(m) {
+function encGroqModelos(refrescar) {
+  var cache = CacheService.getScriptCache();
+  if (!refrescar) { var c = cache.get('groq_modelos'); if (c) return JSON.parse(c); }
+  var r = UrlFetchApp.fetch(ENC_GROQ + '/models', { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + encProp('GROQ_KEY') } });
+  if (r.getResponseCode() !== 200) throw new Error('Groq no entregó la lista de modelos (' + r.getResponseCode() + '): ' + encErrorGoogle(r) + ' — revisa la propiedad GROQ_KEY.');
+  var todos = (JSON.parse(r.getContentText()).data || []).filter(function (m) { return m.active !== false; }).map(function (m) { return String(m.id); });
+  var voz = todos.filter(function (n) { return /whisper/i.test(n); }).sort(function (a, b) { return (/turbo/.test(b) ? 1 : 0) - (/turbo/.test(a) ? 1 : 0); });
+  var pref = [/gpt-oss-120b/, /llama-3\.3-70b/, /kimi-k2/, /llama-4-maverick/, /qwen3/, /gpt-oss-20b/, /llama-4-scout/, /llama-3\.1-8b/];
+  var puntaje = function (n) { for (var k = 0; k < pref.length; k++) if (pref[k].test(n)) return k; return 50; };
+  var texto = todos.filter(function (n) { return !/whisper|guard|tts|playai|orpheus|distil|compound|safeguard|allam/i.test(n); })
+    .sort(function (a, b) { return puntaje(a) - puntaje(b) || (a < b ? -1 : 1); });
+  var res = { texto: texto, voz: voz };
+  cache.put('groq_modelos', JSON.stringify(res), 21600);
+  return res;
+}
+
+/* Formas de pedir «piensa poco» (más rápido). Cada modelo acepta una distinta: se recuerda la que sirvió. */
+function encFormas(p, m) {
+  if (p === 'groq') {
+    if (/gpt-oss/.test(m)) return [{ reasoning_effort: 'low' }, null];
+    if (/qwen3/.test(m)) return [{ reasoning_effort: 'none' }, null];
+    return [null];
+  }
   if (/2\.5-flash(?!-lite)/.test(m)) return [{ thinkingBudget: 0 }, null];
   if (/^gemini-2\./.test(m)) return [null];
   return [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, null];
 }
 
-function encGemini(partes, refrescado, inicio) {
+/* Lista de candidatos ordenada por lo aprendido: rápido < sin datos < lento < saturado. */
+function encCandidatos(conAudio) {
+  var l = [], cache = CacheService.getScriptCache(), avisos = [];
+  if (!conAudio && encProp('GROQ_KEY')) {
+    try { encGroqModelos().texto.slice(0, 4).forEach(function (m) { l.push({ p: 'groq', m: m }); }); } catch (e) { avisos.push(e.message); }
+  }
+  if (encProp('GEMINI_KEY')) {
+    try { encGemModelos().slice(0, 6).forEach(function (m) { l.push({ p: 'gemini', m: m }); }); } catch (e) { avisos.push(e.message); }
+  }
+  var estado = function (c) {
+    var k = c.p + ':' + c.m;
+    return cache.get('ocup_' + k) ? 3 : cache.get('lento_' + k) ? 2 : cache.get('rapido_' + k) ? 0 : 1;
+  };
+  l.forEach(function (c, i) { c.orden = estado(c) * 10 + (c.p === 'gemini' ? 12 : 0) + i / 100; });
+  l.sort(function (a, b) { return a.orden - b.orden; });
+  if (!l.length) throw new Error(avisos.join(' · ') || 'falta la propiedad GROQ_KEY o GEMINI_KEY');
+  return l;
+}
+
+function encLlamar(c, sistema, texto, audio, forma, conJson) {
+  if (c.p === 'groq') {
+    var cuerpo = { model: c.m, temperature: 0.1, max_completion_tokens: 1500,
+      messages: [{ role: 'system', content: sistema }, { role: 'user', content: texto + '\n\nResponde solo en json.' }] };
+    if (conJson) cuerpo.response_format = { type: 'json_object' };
+    if (forma) Object.keys(forma).forEach(function (k) { cuerpo[k] = forma[k]; });
+    return UrlFetchApp.fetch(ENC_GROQ + '/chat/completions', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + encProp('GROQ_KEY') }, payload: JSON.stringify(cuerpo) });
+  }
+  var partes = [{ text: texto }];
+  if (audio) partes.push({ inline_data: { mime_type: audio.getContentType() || 'audio/ogg', data: Utilities.base64Encode(audio.getBytes()) } });
+  var gen = { temperature: 0.1, maxOutputTokens: 2048 };
+  if (conJson) gen.responseMimeType = 'application/json';
+  if (forma) gen.thinkingConfig = forma;
+  return UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + c.m + ':generateContent?key=' + encodeURIComponent(encProp('GEMINI_KEY')), {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ systemInstruction: { parts: [{ text: sistema }] }, contents: [{ role: 'user', parts: partes }], generationConfig: gen }) });
+}
+
+function encLeerRespuesta(c, r) {
+  var d = JSON.parse(r.getContentText()), t;
+  if (c.p === 'groq') t = d.choices[0].message.content || '';
+  else t = d.candidates[0].content.parts.map(function (p) { return p.thought ? '' : (p.text || ''); }).join('');
+  var a = t.indexOf('{'), b = t.lastIndexOf('}');
+  return JSON.parse(t.slice(a, b + 1));
+}
+
+/* Pregunta a la IA. «audio» (opcional) es un archivo de voz: solo Gemini lo escucha directo. */
+function encIA(texto, audio, refrescado, inicio) {
   inicio = inicio || Date.now();
-  var key = encProp('GEMINI_KEY'), errores = [], cache = CacheService.getScriptCache();
-  var modelos = encGemModelos(refrescado);
-  for (var i = 0; i < modelos.length && i < 5; i++) {
-    var m = modelos[i], formas = encFormasPensar(m);
-    var guardada = cache.get('pensar_' + m);
-    var desde = guardada !== null ? Number(guardada) : 0;
-    for (var f = desde; f < formas.length; f++) {
-      if (Date.now() - inicio > ENC_GEM_PLAZO) throw new Error('Gemini tardó demasiado (' + Math.round((Date.now() - inicio) / 1000) + ' s). ' + errores.join(' · '));
-      var gen = { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 2048 };
-      if (formas[f]) gen.thinkingConfig = formas[f];
-      var t0 = Date.now();
-      var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + encodeURIComponent(key), {
-        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        payload: JSON.stringify({ systemInstruction: { parts: [{ text: encPromptSistema() }] }, contents: [{ role: 'user', parts: partes }], generationConfig: gen })
-      });
-      var c = r.getResponseCode(), ms = Date.now() - t0;
-      if (ENC_DEBUG) Logger.log('   · ' + m + (formas[f] ? ' ' + JSON.stringify(formas[f]) : ' (sin ajuste)') + ' → ' + c + ' en ' + (ms / 1000).toFixed(1) + ' s' + (c !== 200 ? ' · ' + encErrorGoogle(r) : ''));
-      if (c === 200) {
-        cache.put('pensar_' + m, String(f), 21600);
-        try {
-          var t = JSON.parse(r.getContentText()).candidates[0].content.parts.map(function (p) { return p.thought ? '' : (p.text || ''); }).join('');
-          var res = JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-          res._modelo = m; res._ms = Date.now() - inicio;
-          return res;
-        } catch (e) { errores.push(m + ': respuesta rara'); break; }
+  var cache = CacheService.getScriptCache(), errores = [], sistema = encPromptSistema();
+  var lista = encCandidatos(!!audio);
+  for (var i = 0; i < lista.length; i++) {
+    var c = lista[i], k = c.p + ':' + c.m, formas = encFormas(c.p, c.m);
+    var f = Number(cache.get('pensar_' + k) || 0), conJson = !cache.get('sinjson_' + k);
+    while (f < formas.length) {
+      if (Date.now() - inicio > ENC_PLAZO) throw new Error('la IA tardó demasiado (' + Math.round((Date.now() - inicio) / 1000) + ' s). ' + errores.join(' · '));
+      var t0 = Date.now(), r = encLlamar(c, sistema, texto, audio, formas[f], conJson), cod = r.getResponseCode(), ms = Date.now() - t0;
+      var msj = cod === 200 ? '' : encErrorGoogle(r);
+      if (ENC_DEBUG) Logger.log('   · ' + k + (formas[f] ? ' ' + JSON.stringify(formas[f]) : '') + ' → ' + cod + ' en ' + (ms / 1000).toFixed(1) + ' s' + (msj ? ' · ' + msj : ''));
+      if (cod === 200) {
+        cache.put('pensar_' + k, String(f), 21600);
+        if (ms < 8000) { cache.put('rapido_' + k, '1', 21600); cache.remove('lento_' + k); }
+        else if (ms > 15000) { cache.put('lento_' + k, '1', 21600); cache.remove('rapido_' + k); }
+        try { var res = encLeerRespuesta(c, r); res._modelo = k; res._ms = Date.now() - inicio; return res; }
+        catch (e) { errores.push(k + ': respuesta rara'); break; }
       }
-      var msj = encErrorGoogle(r);
-      if (c === 400 && formas[f] && /think/i.test(msj) && f < formas.length - 1) continue;   // no acepta esa forma: prueba la siguiente
-      errores.push(m + ' → ' + c);
-      if ((c === 400 && /api key|API_KEY/i.test(msj)) || c === 401 || c === 403) throw new Error('la clave de Gemini no sirve (' + c + '): ' + msj);
-      if (c === 404) {   // ya no existe: se saca de la lista guardada para no probarlo en cada mensaje
-        var l = JSON.parse(cache.get('gem_modelos') || '[]').filter(function (x) { return x !== m; });
-        if (l.length) cache.put('gem_modelos', JSON.stringify(l), 21600);
-      }
-      break;   // 404 (ya no existe), 429 (sin cuota), 5xx (ocupado)… → siguiente modelo
+      if (cod === 400 && conJson && /response_format|json/i.test(msj)) { conJson = false; cache.put('sinjson_' + k, '1', 21600); continue; }
+      if (cod === 400 && formas[f] && /think|reason/i.test(msj) && f < formas.length - 1) { f++; cache.put('pensar_' + k, String(f), 21600); continue; }
+      errores.push(k + ' → ' + cod);
+      if (cod === 401 || cod === 403 || (cod === 400 && /api key|API_KEY|invalid.*key/i.test(msj))) { cache.put('ocup_' + k, '1', 900); break; }
+      if (cod === 429 || cod >= 500) cache.put('ocup_' + k, '1', 900);   // saturado o sin cuota: al final por 15 min
+      if (cod === 404) { cache.remove(c.p === 'groq' ? 'groq_modelos' : 'gem_modelos'); }
+      break;
     }
   }
-  // si todos fallaron con la lista guardada, la pide de nuevo a Google una vez
-  if (!refrescado && Date.now() - inicio < ENC_GEM_PLAZO / 2) { cache.remove('gem_modelos'); return encGemini(partes, true, inicio); }
+  if (!refrescado && Date.now() - inicio < ENC_PLAZO / 2) { cache.remove('gem_modelos'); cache.remove('groq_modelos'); return encIA(texto, audio, true, inicio); }
   throw new Error(errores.join(' · ') || 'ningún modelo respondió');
 }
 
@@ -578,15 +638,32 @@ function encMemoria(chat, nueva) {
   return m;
 }
 
-function encAudioParte(msg) {
+/* Audio de Telegram → archivo. */
+function encAudioBlob(msg) {
   var a = msg.voice || msg.audio;
   if (!a) return null;
   if ((a.file_size || 0) > 6000000) return 'grande';
   var f = encTg('getFile', { file_id: a.file_id });
   if (!f.ok) return null;
   var blob = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + encProp('TELEGRAM_TOKEN') + '/' + f.result.file_path, { muteHttpExceptions: true }).getBlob();
-  var tipo = a.mime_type || (msg.voice ? 'audio/ogg' : 'audio/mpeg');
-  return { inline_data: { mime_type: tipo, data: Utilities.base64Encode(blob.getBytes()) } };
+  var ext = (String(f.result.file_path).match(/\.(\w+)$/) || [, 'ogg'])[1];
+  if (ext === 'oga') ext = 'ogg';
+  blob.setName('audio.' + ext);
+  return blob;
+}
+
+/* Transcribe con Whisper de Groq (1-2 s). Si no hay Groq o falla, devuelve '' y lo escucha Gemini. */
+function encTranscribir(blob) {
+  if (!encProp('GROQ_KEY')) return '';
+  try {
+    var voz = encGroqModelos().voz;
+    for (var i = 0; i < voz.length && i < 2; i++) {
+      var r = UrlFetchApp.fetch(ENC_GROQ + '/audio/transcriptions', { method: 'post', muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + encProp('GROQ_KEY') }, payload: { file: blob, model: voz[i], language: 'es', response_format: 'json' } });
+      if (r.getResponseCode() === 200) return String(JSON.parse(r.getContentText()).text || '').trim();
+    }
+  } catch (e) { console.error(e); }
+  return '';
 }
 
 var ENC_CAMPOS_OK = ['nombre', 'contacto', 'que', 'precio', 'abono', 'pagado', 'entregado', 'fechaEntrega', 'notas'];
@@ -613,18 +690,18 @@ function encRapido(chat, msg) {
   var porId = {}; lista.forEach(function (e) { porId[e.id] = e; });
 
   var texto = (msg.text || msg.caption || '').trim();
-  var audio = encAudioParte(msg);
+  var audio = encAudioBlob(msg);
   if (audio === 'grande') { encDecir(chat, 'El audio es muy largo 😅 Mándame uno más corto o escríbelo.'); return; }
+  var oido = audio ? encTranscribir(audio) : '';
   var memoria = encMemoria(chat);
-  var partes = [{ text:
-    'ENCARGOS (JSON):\n' + JSON.stringify(encContexto(lista)) +
+  var pedido = 'ENCARGOS (JSON):\n' + JSON.stringify(encContexto(lista)) +
     (memoria.length ? '\n\nCONVERSACIÓN RECIENTE:\n' + memoria.join('\n') : '') +
-    '\n\nMENSAJE NUEVO:\n' + (texto || (audio ? '(viene en el audio adjunto)' : '')) }];
-  if (audio) partes.push(audio);
+    '\n\nMENSAJE NUEVO:\n' + (texto || oido || (audio ? '(viene en el audio adjunto)' : ''));
 
   var res;
-  try { res = encGemini(partes); }
+  try { res = encIA(pedido, audio && !oido ? audio : null); }
   catch (err) { encDecir(chat, '❌ La IA no respondió (' + encEsc(err.message) + '). Prueba de nuevo o usa /nuevo.'); return; }
+  if (oido) res.transcripcion = oido;
 
   var dicho = res.transcripcion ? '🎤 <i>' + encEsc(res.transcripcion) + '</i>\n\n' : '';
   var acciones = (res.acciones || []).filter(function (a) { return a && (a.accion === 'nuevo' || a.accion === 'actualizar'); });
@@ -725,9 +802,16 @@ function encDeshacer(chat, token) {
 
 /* Prueba el modo rápido desde el editor (no guarda nada): ▶ Ejecutar encargosProbarIA */
 function encargosProbarIA() {
-  if (!encProp('GEMINI_KEY')) { Logger.log('⚠️ Falta la propiedad GEMINI_KEY.'); return; }
+  if (!encProp('GEMINI_KEY') && !encProp('GROQ_KEY')) { Logger.log('⚠️ Falta la propiedad GROQ_KEY (o GEMINI_KEY).'); return; }
   ENC_DEBUG = true;
-  try { Logger.log('Modelos disponibles (en orden de uso): ' + encGemModelos(true).join(', ')); }
+  if (encProp('GROQ_KEY')) {
+    try { var g = encGroqModelos(true); Logger.log('Groq · texto: ' + g.texto.join(', ') + ' · audio: ' + (g.voz.join(', ') || 'ninguno')); }
+    catch (e) { Logger.log('❌ ' + e.message); }
+  } else Logger.log('ℹ️ Sin GROQ_KEY: se usa solo Gemini.');
+  if (encProp('GEMINI_KEY')) {
+    try { Logger.log('Gemini: ' + encGemModelos(true).join(', ')); } catch (e) { Logger.log('❌ ' + e.message); }
+  }
+  try { Logger.log('Orden de uso ahora: ' + encCandidatos(false).map(function (c) { return c.p + ':' + c.m; }).join(' → ')); }
   catch (e) { Logger.log('❌ ' + e.message); return; }
   var lista = encLeerEncargos() || [];
   var frases = ['Natalia pidió aros de corazones rojos para el viernes, 8 lucas', 'Natalia llevó aros de corazones y me debe 6 lucas', '¿quién me debe plata?'];
@@ -735,7 +819,7 @@ function encargosProbarIA() {
     var t = frases[k];
     Logger.log('Probando: «' + t + '»');
     try {
-      var r = encGemini([{ text: 'ENCARGOS (JSON):\n' + JSON.stringify(encContexto(lista)) + '\n\nMENSAJE NUEVO:\n' + t }]);
+      var r = encIA('ENCARGOS (JSON):\n' + JSON.stringify(encContexto(lista)) + '\n\nMENSAJE NUEVO:\n' + t, null);
       var mod = r._modelo, ms = r._ms; delete r._modelo; delete r._ms;
       Logger.log('✅ ' + mod + ' respondió en ' + (ms / 1000).toFixed(1) + ' s → ' + JSON.stringify(r));
     } catch (e) { Logger.log('❌ ' + e.message); break; }

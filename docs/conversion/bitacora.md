@@ -102,3 +102,7 @@ hay que subir tráfico **y** quitar fricciones.
   - Entiende pedidos nuevos, entregas, abonos, deudas, fechas, correcciones y preguntas («¿quién me debe?»).
   - Cada anotación trae «↩️ Deshacer». /nuevo sigue funcionando paso a paso.
   - Necesita la propiedad GEMINI_KEY en el proyecto del bot y una nueva versión de la implementación.
+- Gemini a veces tardaba 90-200 s (modelos saturados). Se agregó **Groq** como IA principal (responde en ~1 s) y Gemini queda de respaldo.
+  - Los audios se transcriben con Whisper de Groq.
+  - El bot busca los modelos disponibles y aprende cuáles son rápidos; los lentos o saturados pasan al final por un rato.
+  - Necesita la propiedad GROQ_KEY (console.groq.com/keys). GEMINI_KEY sigue sirviendo de respaldo.
