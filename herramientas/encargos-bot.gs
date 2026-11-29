@@ -454,7 +454,7 @@ function encPromptSistema() {
     '- Fechas: «para el viernes», «mañana», «el 15» → fechaEntrega con formato AAAA-MM-DD, nunca en el pasado. Si no dice fecha, no la pongas.',
     '- «que»: lo pedido en pocas palabras, como ella lo dice (ej: «aros de corazones rojos»). «nombre»: con mayúscula inicial.',
     '- Si una persona tiene más de un encargo y no se sabe cuál, o falta algo indispensable (por ejemplo, el nombre en un encargo nuevo), NO adivines: usa la acción «preguntar» y escribe la pregunta en «respuesta».',
-    '- Si te pregunta algo (quién debe, qué hay para mañana, cuánto le falta a alguien), usa «consulta» y contesta en «respuesta» usando solo la lista.',
+    '- Si te pregunta algo (quién debe, qué hay para mañana, cuánto le falta a alguien), usa «consulta» y escribe la respuesta COMPLETA en «respuesta» (con nombres, montos y fechas), usando solo la lista. En una consulta, «respuesta» NUNCA puede ir vacía.',
     '- Si te corrige («no, eran 8 lucas», «era para el sábado»), actualiza el encargo de la conversación reciente.',
     '- NUNCA inventes montos, fechas ni nombres que no estén en el mensaje o en la lista.',
     '- Un mensaje puede traer varias cosas: devuelve una acción por cada una.',
@@ -707,6 +707,11 @@ function encRapido(chat, msg) {
   var acciones = (res.acciones || []).filter(function (a) { return a && (a.accion === 'nuevo' || a.accion === 'actualizar'); });
   var foto = msg.photo && msg.photo.length ? encFotoDataUrl(msg.photo.reduce(function (b, x) { return ((x.width || 0) <= 1300 && (x.file_size || 0) <= 600000) ? x : b; }, msg.photo[0]).file_id) : '';
 
+  if (!acciones.length && !res.respuesta) {
+    // a veces la IA marca «consulta» pero deja la respuesta vacía: se le pide de nuevo, y si no, se calcula aquí
+    try { var r2 = encIA(pedido + '\n\nIMPORTANTE: escribe la respuesta concreta en el campo "respuesta".', audio && !oido ? audio : null); if (r2.respuesta) res.respuesta = r2.respuesta; } catch (e) {}
+    if (!res.respuesta) res.respuesta = encRespuestaLocal(texto || oido || res.transcripcion || '', lista);
+  }
   if (!acciones.length) {
     var resp = res.respuesta || 'No entendí 😅 Prueba así: «Natalia pidió aros de corazones para el viernes, 8 lucas».';
     encMemoria(chat, 'Ella: ' + (texto || res.transcripcion || '(audio)') + '\nTú: ' + resp);
@@ -767,6 +772,23 @@ function encRapido(chat, msg) {
   encDecir(chat, dicho + lineas.join('\n\n') + (res.respuesta ? '\n\n' + encEsc(res.respuesta) : ''), botones);
 }
 
+/* Respuesta calculada sin IA para las preguntas típicas (respaldo). */
+function encRespuestaLocal(pregunta, lista) {
+  var q = encSinTildes(pregunta);
+  if (/deb|plata|cobrar|falta|pagar|deuda/.test(q)) {
+    var deben = lista.filter(function (e) { return !e.pagado && (e.precio || 0) > (e.abono || 0); });
+    if (!deben.length) return 'Nadie te debe plata 🎉';
+    var total = 0;
+    return 'Te deben:\n' + deben.map(function (e) { var f = (e.precio || 0) - (e.abono || 0); total += f; return '• ' + (e.nombre || 'Sin nombre') + ': ' + encPesos(f) + (e.que ? ' (' + e.que + ')' : ''); }).join('\n') + '\n\nTotal: ' + encPesos(total);
+  }
+  if (/pendiente|manana|hoy|entregar|semana/.test(q)) {
+    var p = lista.filter(function (e) { return !e.entregado; });
+    if (!p.length) return 'No hay encargos pendientes 🎉';
+    return 'Pendientes:\n' + p.map(function (e) { return '• ' + (e.nombre || 'Sin nombre') + ' · ' + encFechaBonita(e.fechaEntrega) + (e.que ? ' (' + e.que + ')' : ''); }).join('\n');
+  }
+  return '';
+}
+
 function encLinea(d) {
   var falta = Math.max(0, (d.precio || 0) - (d.abono || 0));
   var plata = d.pagado ? (d.precio ? encPesos(d.precio) + ' · pagado ✅' : 'pagado ✅')
@@ -822,6 +844,8 @@ function encargosProbarIA() {
       var r = encIA('ENCARGOS (JSON):\n' + JSON.stringify(encContexto(lista)) + '\n\nMENSAJE NUEVO:\n' + t, null);
       var mod = r._modelo, ms = r._ms; delete r._modelo; delete r._ms;
       Logger.log('✅ ' + mod + ' respondió en ' + (ms / 1000).toFixed(1) + ' s → ' + JSON.stringify(r));
+      if (!(r.acciones || []).some(function (a) { return a.accion === 'nuevo' || a.accion === 'actualizar'; }) && !r.respuesta)
+        Logger.log('   ↳ vino sin respuesta; el bot contestaría: ' + (encRespuestaLocal(t, lista) || '(nada)').replace(/\n/g, ' · '));
     } catch (e) { Logger.log('❌ ' + e.message); break; }
   }
 }
