@@ -116,3 +116,5 @@ hay que subir tráfico **y** quitar fricciones.
   - Tarjeta **«¿Cuadra todo?»**: revisa sumas, total, envío según las tarifas, cupón, precios de hoy y stock.
 - Carritos abandonados: botón **«Crear pedido»** (o «Ver su pedido» si ya lo dejó en espera).
 - Corregir datos: al cambiar de región, el envío ahora respeta el envío gratis.
+- Corrección: en los pedidos pagados volvió a aparecer «📦 Empezar a preparar» (el botón «Editar» lo tapaba).
+- Si un pedido pagado queda sin número, sale un aviso con «🔢 Asignar número y mandar correo», y cuando falla se muestra el motivo exacto que devuelve el publicador.

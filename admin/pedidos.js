@@ -127,8 +127,9 @@
     let accion = '';
     if (A.pedidoEnEspera(p)) accion = '<button class="btn btn-primario" data-acc="pagado">💰 Marcar como pagado</button>';
     else if (est === 'nuevo') accion = '<button class="btn btn-primario" data-acc="verificar">✅ Marcar pago verificado</button>';
-    if (editable(p)) accion += '<button class="btn" data-acc="editar">' + A.ic.lapiz + ' Editar artículos, cupón o envío</button>';
     else if (est === 'verificado') accion = '<button class="btn btn-primario" data-acc="preparar">📦 Empezar a preparar</button>';
+    if (editable(p)) accion += '<button class="btn" data-acc="editar">' + A.ic.lapiz + ' Editar artículos, cupón o envío</button>';
+    const faltaNumero = !p.num && p.medioPago !== 'encargo' && !A.pedidoEnEspera(p) && (est !== 'nuevo' || p.pagoEstado === 'approved');
     const envioForm = (est === 'preparando' || est === 'enviado') ?
       '<div class="tarjeta"><div class="tarjeta-cab"><h2>Envío</h2>' + ins(e.prep) + '</div><div class="tarjeta-c">' +
         '<div class="fila-campos tres"><label class="campo"><span>Courier</span><input id="pe-courier" value="' + h(p.courier || 'Bluexpress') + '"></label>' +
@@ -164,6 +165,8 @@
     if (p.avisoFecha) hitos.push(['Se le avisó por correo', p.avisoFecha, true]);
 
     vista.innerHTML = '<div class="pag">' +
+      (faltaNumero ? '<div class="nota">⚠ Este pedido está pagado pero <b>no tiene número</b>, así que a la clienta no le ha llegado el correo de confirmación. ' +
+        '<button class="btn btn-chico btn-primario" data-acc="numero" style="margin-left:6px">🔢 Asignar número y mandar correo</button></div>' : '') +
       A.cab((p.num ? '#' + p.num : 'Pedido sin número') + ' ' + ins(e.pago) + ' ' + ins(e.prep), {
         volver: 'pedidos',
         acciones: '<button class="btn" data-acc="imprimir">' + A.ic.imprimir + ' Imprimir</button>' +
@@ -365,13 +368,18 @@
     if (avisos.length) A.avisar('Ojo con el stock:\n\n• ' + avisos.join('\n• ') + '\n\nQuedaron en 0. Revisa si alcanzas a cumplir el pedido.', 'Stock');
   }
 
+  /* Pide al publicador el número correlativo; él manda el correo a la tienda y la
+     confirmación a la clienta. Si falla, deja anotado el motivo en A.ultimoErrorNumero. */
   async function pedirNumero(p) {
+    A.ultimoErrorNumero = '';
     try {
       const d = await A.publicador({ accion: 'pedido', comprobante: '', pedido: {
         cliente: p.cliente || {}, direccion: p.direccion || {}, items: p.items || [], subtotal: p.subtotal || 0, cupon: p.cupon || null,
         envio: p.envio || null, total: p.total || 0, notas: p.notas || '', medioPago: p.medioPago || '', pagoRef: p.pagoRef || '' } });
-      return (d && d.ok && d.num) ? d.num : 0;
-    } catch (e) { console.warn(e); return 0; }
+      if (d && d.ok && d.num) return d.num;
+      A.ultimoErrorNumero = (d && d.error) || 'el publicador no devolvió un número';
+      return 0;
+    } catch (e) { console.warn(e); A.ultimoErrorNumero = e.message || String(e); return 0; }
   }
 
   const acciones = {
@@ -390,11 +398,19 @@
         if (!p.num) {
           const n = await pedirNumero(Object.assign({}, p, { pagoEstado: 'transferencia-recibida' }));
           if (n) { await actualizar(p.id, { num: n }); A.toast('Pagado ✓ · pedido #' + n + ' (le llegó el correo de confirmación)'); }
-          else A.avisar('Quedó como pagado ✓\n\nPero no se pudo asignar el número ni mandar el correo de confirmación (revisa Configuración → Notificaciones). El pedido igual quedó en «Por preparar».', 'Pagado');
+          else A.avisar('Quedó como pagado ✓\n\nPero no se pudo asignar el número ni mandar el correo de confirmación.\nMotivo: ' + (A.ultimoErrorNumero || 'desconocido') + '\n\nEl pedido igual quedó en «Por preparar». Puedes reintentar con «Asignar número».', 'Pagado');
         } else A.toast('Pagado ✓');
       } catch (e) { A.errorGuardar(e); b.disabled = false; }
     },
     editar(p) { editarPedido(p); },
+    async numero(p, b) {
+      if (!(await A.confirmar('Antes de seguir, revisa en el correo de la tienda (karive.joyas@gmail.com) que no te haya llegado ya un «🛍 Pedido #…» de esta clienta: si llegó, el número ya se asignó y no conviene repetirlo.\n\n¿Asigno el número ahora? A la clienta le llega el correo de confirmación.', { titulo: 'Asignar número', si: 'Asignar número' }))) return;
+      b.disabled = true; b.textContent = 'Asignando…';
+      const n = await pedirNumero(p);
+      if (n) { try { await actualizar(p.id, { num: n }); A.toast('Pedido #' + n + ' ✓ · le llegó el correo de confirmación'); } catch (e) { A.errorGuardar(e); } return; }
+      A.avisar('No se pudo asignar el número.\nMotivo: ' + (A.ultimoErrorNumero || 'desconocido') + '\n\nMándame una captura de este mensaje.', 'Sin número');
+      b.disabled = false; b.textContent = '🔢 Asignar número y mandar correo';
+    },
     async preparar(p) { try { await actualizar(p.id, { estado: 'preparando', preparandoFecha: new Date().toISOString() }); A.toast('Pedido en preparación'); } catch (e) { A.errorGuardar(e); } },
     async enviado(p, b) {
       const d = datosEnvio(p); b.disabled = true;
@@ -451,7 +467,7 @@
           if (ok && !p.num) {
             const n = await pedirNumero(p);
             if (n) { await actualizar(p.id, { num: n }); extra = '\n\nComo la clienta no volvió del pago, recién ahora se le asignó el número #' + n + ' y se le mandó el correo de confirmación.'; }
-            else extra = '\n\n⚠ No se pudo asignar el número ni mandar el correo de confirmación. El pedido igual está aquí.';
+            else extra = '\n\n⚠ No se pudo asignar el número ni mandar el correo de confirmación (' + (A.ultimoErrorNumero || 'motivo desconocido') + '). El pedido igual está aquí.';
           }
           A.avisar((ok ? (montoOk ? '✅ Pago confirmado por ' + A.clp(d.monto) + '. Ya puedes preparar el pedido.' : '⚠ El pago está aprobado pero por ' + A.clp(d.monto) + ', y el pedido es de ' + A.clp(p.total) + '. Revisa antes de enviar.')
             : '⚠ Mercado Pago dice que el pago está en estado «' + d.estado + '». No envíes el pedido hasta que aparezca aprobado.') + extra, 'Mercado Pago');
