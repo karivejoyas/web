@@ -114,6 +114,8 @@
     const saludo = hora < 12 ? 'Buenos días' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
 
     const tareas = [];
+    const enEspera = A.pedidos.filter(A.pedidoEnEspera);
+    if (enEspera.length) tareas.push(['#/pedidos?estado=espera', '⏳', '<b>' + enEspera.length + ' pedido' + (enEspera.length > 1 ? 's' : '') + '</b> esperando la transferencia']);
     if (porVerificar.length) tareas.push(['#/pedidos?estado=nuevo', '🧾', '<b>' + porVerificar.length + ' pedido' + (porVerificar.length > 1 ? 's' : '') + '</b> por verificar el pago']);
     if (porPreparar.length) tareas.push(['#/pedidos?estado=preparar', '📦', '<b>' + porPreparar.length + ' pedido' + (porPreparar.length > 1 ? 's' : '') + '</b> por preparar y enviar']);
     if (abandonados.length) tareas.push(['#/pedidos/pendientes', '🛒', '<b>' + abandonados.length + ' carrito' + (abandonados.length > 1 ? 's' : '') + ' abandonado' + (abandonados.length > 1 ? 's' : '') + '</b> que puedes recuperar']);

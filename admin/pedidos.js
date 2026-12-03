@@ -17,6 +17,7 @@
       if (e === 'cancelled') return ['Cancelado', 'rojo'];
       return [e ? e : 'Pendiente', 'ambar'];
     }
+    if (A.pedidoEnEspera(p)) return ['Esperando transferencia', 'ambar'];
     return (p.estado || 'nuevo') === 'nuevo' ? ['Pago por verificar', 'ambar'] : ['Pagado', 'verde'];
   }
   function estadoPrep(p) {
@@ -30,6 +31,11 @@
     return { pago: a, prep: b, html: '<span class="ins ' + a[1] + '">' + h(a[0]) + '</span>' };
   };
   const ins = (x) => '<span class="ins ' + x[1] + '">' + h(x[0]) + '</span>';
+  const porWhatsapp = (p) => /^W-/.test(p.pagoRef || '') || p.origen === 'panel-carrito';
+  const medioCorto = (p) => p.medioPago === 'mercadopago' ? 'Tarjeta' : p.medioPago === 'encargo' ? 'Encargo' : porWhatsapp(p) ? 'Transferencia (WhatsApp)' : 'Transferencia';
+  const urlWeb = (code) => 'https://karivejoyas.cl/p/' + encodeURIComponent(code) + '.html';
+  const precioActual = (prod) => prod ? (kvPrecioOferta(prod) || Number(prod.price) || 0) : 0;
+  const editable = (p) => (p.estado || 'nuevo') === 'nuevo' || p.estado === 'verificado';
   const articulos = (p) => (p.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
   const sinPagar = (p) => p.medioPago === 'mercadopago' && /^(esperando-pago|sin-pago|rejected|cancelled)$/.test(p.pagoEstado || '');
   function ordenar(lista) {
@@ -46,6 +52,7 @@
   let filtroTexto = '';
   const PESTANAS = [
     ['todos', 'Todos', () => true],
+    ['espera', 'En espera', A.pedidoEnEspera],
     ['nuevo', 'Por verificar', A.pedidoEsNuevo],
     ['preparar', 'Por preparar', p => p.estado === 'verificado' || p.estado === 'preparando'],
     ['enviado', 'Enviados', p => p.estado === 'enviado'],
@@ -75,7 +82,7 @@
             '<td class="tenue om" style="white-space:nowrap">' + h(A.fecha(p.fecha)) + '</td>' +
             '<td>' + h((p.cliente || {}).nombre || 'Sin nombre') + '</td>' +
             '<td class="num">' + A.clp(p.total) + '</td><td>' + ins(e.pago) + '</td><td class="om">' + ins(e.prep) + '</td>' +
-            '<td class="num om">' + articulos(p) + '</td><td class="tenue om">' + (p.medioPago === 'mercadopago' ? 'Tarjeta' : p.medioPago === 'encargo' ? 'Encargo' : 'Transferencia') + '</td></tr>';
+            '<td class="num om">' + articulos(p) + '</td><td class="tenue om">' + medioCorto(p) + '</td></tr>';
         }).join('') + '</tbody></table></div>') +
       '</div></div>';
     A.$$('[data-pest]', vista).forEach(b => b.addEventListener('click', () => A.ir('pedidos' + (b.dataset.pest === 'todos' ? '' : '?estado=' + b.dataset.pest))));
@@ -110,13 +117,17 @@
 
     const itemsHtml = (p.items || []).map(it => {
       const prod = A.productos.find(x => x.id === it.id);
+      const code = it.code || (prod && prod.code) || '';
       return '<div class="linea-item">' + (prod ? A.imgProd(prod) : '<img class="miniatura" src="' + A.SIN_FOTO + '" alt="">') +
-        '<div class="t">' + (prod ? '<a href="#/productos/' + prod.id + '">' + h(it.name) + '</a>' : h(it.name)) + '<small>' + h(it.code || '') + '</small></div>' +
+        '<div class="t">' + (prod ? '<a href="#/productos/' + prod.id + '">' + h(it.name) + '</a>' : h(it.name)) +
+          '<small>' + h(code) + (code ? ' · <a href="' + h(urlWeb(code)) + '" target="_blank" rel="noopener">ver en la web ↗</a>' : '') + '</small></div>' +
         '<span class="tenue">' + A.clp(it.precio) + ' × ' + it.qty + '</span><b style="min-width:80px;text-align:right">' + A.clp((it.precio || 0) * it.qty) + '</b></div>';
     }).join('');
 
     let accion = '';
-    if (est === 'nuevo') accion = '<button class="btn btn-primario" data-acc="verificar">✅ Marcar pago verificado</button>';
+    if (A.pedidoEnEspera(p)) accion = '<button class="btn btn-primario" data-acc="pagado">💰 Marcar como pagado</button>';
+    else if (est === 'nuevo') accion = '<button class="btn btn-primario" data-acc="verificar">✅ Marcar pago verificado</button>';
+    if (editable(p)) accion += '<button class="btn" data-acc="editar">' + A.ic.lapiz + ' Editar artículos, cupón o envío</button>';
     else if (est === 'verificado') accion = '<button class="btn btn-primario" data-acc="preparar">📦 Empezar a preparar</button>';
     const envioForm = (est === 'preparando' || est === 'enviado') ?
       '<div class="tarjeta"><div class="tarjeta-cab"><h2>Envío</h2>' + ins(e.prep) + '</div><div class="tarjeta-c">' +
@@ -136,10 +147,15 @@
         (p.pagoDetalle ? '<br><small>' + h(p.pagoDetalle) + '</small>' : '') + '</div>' +
         '<button class="btn" data-acc="verificar-mp">🔎 Verificar pago con Mercado Pago</button>'
       : p.medioPago === 'encargo' ? '<div class="nota ok">🤝 Encargo pagado en persona o por transferencia directa. Se registró desde Encargos.</div>'
-      : (p.comprobante ? '<a class="comprobante" href="' + h(p.comprobante) + '" target="_blank" rel="noopener" style="background-image:url(\'' + h(p.comprobante) + '\')" title="Ver comprobante en grande"></a><p class="ayuda mt">Toca el comprobante para verlo en grande.</p>' : '<div class="nota">⚠ La clienta no adjuntó comprobante.</div>');
+      : A.pedidoEnEspera(p) ? '<div class="nota">⏳ <b>Esperando la transferencia.</b> ' + (p.origen === 'panel-carrito' ? 'Lo creaste desde un carrito abandonado.' : 'Eligió pagar por transferencia y te escribió por WhatsApp' + (p.pagoRef ? ' con el código <b>' + h(p.pagoRef) + '</b>' : '') + '.') +
+          '<br>Cuando veas la plata en tu cuenta, toca «Marcar como pagado»: pasa a los pedidos pagados, se descuenta el stock y le llega el correo de confirmación con su número.</div>'
+      : (p.pagoEstado === 'transferencia-recibida' ? '<div class="nota ok">✅ Transferencia recibida' + (p.pagadoFecha ? ' (marcada el ' + h(A.fecha(p.pagadoFecha)) + ')' : '') + '.</div>' : '') +
+        (p.comprobante ? '<a class="comprobante" href="' + h(p.comprobante) + '" target="_blank" rel="noopener" style="background-image:url(\'' + h(p.comprobante) + '\')" title="Ver comprobante en grande"></a><p class="ayuda mt">Toca el comprobante para verlo en grande.</p>' : porWhatsapp(p) ? '' : '<div class="nota">⚠ La clienta no adjuntó comprobante.</div>');
 
     const hitos = [];
-    hitos.push(['Pedido recibido', p.fecha, true]);
+    hitos.push([p.origen === 'panel-carrito' ? 'Pedido creado desde un carrito abandonado' : porWhatsapp(p) ? 'Pidió pagar por transferencia por WhatsApp' : 'Pedido recibido', p.fecha, true]);
+    if (p.editadoFecha) hitos.push(['Editaste los artículos, el cupón o el envío', p.editadoFecha, true]);
+    if (p.pagadoFecha) hitos.push(['Marcaste la transferencia como recibida', p.pagadoFecha, true]);
     if (p.datosCorregidos) hitos.push(['Corregiste los datos de la clienta', p.datosCorregidos, true]);
     if (est !== 'nuevo') hitos.push(['Pago verificado' + (p.stockDescontado ? ' · stock descontado' : ''), '', true]);
     if (est === 'preparando' || est === 'enviado') hitos.push(['En preparación', '', true]);
@@ -154,7 +170,7 @@
           (est !== 'nuevo' ? '<button class="btn" data-acc="retroceder">↩ Retroceder estado</button>' : '') +
           '<button class="btn btn-peligro" data-acc="eliminar">' + A.ic.basura + ' Eliminar</button>'
       }) +
-      '<p class="pag-sub">' + h(A.fecha(p.fecha)) + ' · ' + (p.medioPago === 'mercadopago' ? 'Pago con tarjeta (Mercado Pago)' : p.medioPago === 'encargo' ? 'Encargo anotado en el panel (entregado en persona)' + (p.encargoId ? ' · <a href="#/encargos/' + h(p.encargoId) + '">ver encargo</a>' : '') : 'Transferencia bancaria') + '</p>' +
+      '<p class="pag-sub">' + h(A.fecha(p.fecha)) + ' · ' + (p.medioPago === 'mercadopago' ? 'Pago con tarjeta (Mercado Pago)' : p.medioPago === 'encargo' ? 'Encargo anotado en el panel (entregado en persona)' + (p.encargoId ? ' · <a href="#/encargos/' + h(p.encargoId) + '">ver encargo</a>' : '') : porWhatsapp(p) ? 'Transferencia bancaria, coordinada por WhatsApp' : 'Transferencia bancaria') + '</p>' +
       '<div class="dos-col"><div>' +
         '<div class="tarjeta"><div class="tarjeta-cab"><h2>Artículos</h2>' + ins(e.prep) + '</div><div class="tarjeta-c">' + itemsHtml + '</div>' +
           (accion ? '<div class="tarjeta-pie">' + accion + '</div>' : '') + '</div>' +
@@ -166,6 +182,7 @@
           '<div class="resumen-fila total"><span>Total</span><span>' + A.clp(p.total) + '</span></div>' +
           '<div class="sep"></div>' + pagoHtml +
         '</div></div>' +
+        revisionHtml(p) +
         '<div class="tarjeta"><div class="tarjeta-cab"><h2>Cronología</h2></div><div class="tarjeta-c"><div class="cronologia">' +
           hitos.map(x => '<div class="hito ok">' + h(x[0]) + (x[1] ? '<small>' + h(A.fecha(x[1])) + '</small>' : '') + '</div>').join('') +
         '</div></div></div>' +
@@ -192,6 +209,120 @@
 
     A.$$('[data-acc]', vista).forEach(b => b.addEventListener('click', () => acciones[b.dataset.acc](p, b)));
   }, ['pedidos', 'productos']);
+
+  /* ¿Cuadra todo? Revisa sumas, envío, cupón, precios de hoy y stock. */
+  function revisionHtml(p) {
+    if (p.estado === 'enviado' || p.medioPago === 'encargo') return '';
+    const its = p.items || [];
+    const suma = its.reduce((t, i) => t + (Number(i.precio) || 0) * (Number(i.qty) || 0), 0);
+    const sub = Number(p.subtotal) || suma, dcto = Number((p.cupon || {}).descuento) || 0, env = Number((p.envio || {}).costo) || 0;
+    const ok = [], mal = [];
+    (suma === sub ? ok : mal).push(suma === sub ? 'Los artículos suman ' + A.clp(suma) + '.' : 'Los artículos suman ' + A.clp(suma) + ', pero el subtotal dice ' + A.clp(sub) + '.');
+    const tot = Math.max(0, sub - dcto) + env;
+    (tot === Number(p.total) ? ok : mal).push(tot === Number(p.total) ? 'El total cuadra: ' + A.clp(sub) + (dcto ? ' − ' + A.clp(dcto) : '') + ' + envío ' + A.clp(env) + ' = ' + A.clp(tot) + '.' : 'Subtotal − cupón + envío da ' + A.clp(tot) + ', pero el total dice ' + A.clp(p.total) + '.');
+    const reg = (p.envio || {}).region || (p.direccion || {}).region;
+    if (reg) {
+      const esp = kvEnvioPagar((A.settings || {}).envioTarifas, reg, Math.max(0, sub - dcto));
+      (esp === env ? ok : mal).push(esp === env ? 'El envío a ' + reg + ' está bien (' + (env ? A.clp(env) : 'gratis') + ').' : 'Según tus tarifas, el envío a ' + reg + ' sería ' + (esp ? A.clp(esp) : 'gratis') + ' y aquí dice ' + A.clp(env) + '.');
+    } else mal.push('Falta la región de envío: agrégala con «Corregir» en Cliente.');
+    if (!(p.direccion || {}).calle) mal.push('Falta la dirección (calle y número): agrégala con «Corregir» en Cliente.');
+    if (p.cupon && p.cupon.codigo) {
+      const rv = kvCuponValidar(p.cupon.codigo, A.settings, sub, p.fecha ? new Date(p.fecha) : null, (p.cliente || {}).correo);
+      if (!rv.ok) mal.push('El cupón ' + p.cupon.codigo + ': ' + rv.error);
+      else (Math.abs(rv.descuento - dcto) <= 1 ? ok : mal).push(Math.abs(rv.descuento - dcto) <= 1 ? 'El cupón ' + p.cupon.codigo + ' es válido y descuenta ' + A.clp(dcto) + '.' : 'El cupón ' + p.cupon.codigo + ' daría ' + A.clp(rv.descuento) + ' de descuento y aquí dice ' + A.clp(dcto) + '.');
+    }
+    its.forEach(i => {
+      const prod = A.productos.find(x => x.id === i.id);
+      if (!prod) { mal.push('«' + i.name + '» ya no está en tu catálogo.'); return; }
+      const hoy = precioActual(prod);
+      if (hoy && hoy !== Number(i.precio)) mal.push('«' + i.name + '»: en el pedido ' + A.clp(i.precio) + ', hoy en la web ' + A.clp(hoy) + '.');
+      const c = kvStockCantidad(prod);
+      if (c !== null && !p.stockDescontado && c < (Number(i.qty) || 0)) mal.push('«' + i.name + '»: pidió ' + i.qty + ' y te quedan ' + c + '.');
+    });
+    return '<div class="tarjeta"><div class="tarjeta-cab"><h2>¿Cuadra todo?</h2><span class="ins ' + (mal.length ? 'ambar' : 'verde') + '">' + (mal.length ? mal.length + ' por revisar' : 'Todo bien') + '</span></div><div class="tarjeta-c">' +
+      mal.map(t => '<div class="nota">⚠ ' + h(t) + '</div>').join('') +
+      ok.map(t => '<div class="tenue" style="margin:4px 0">✓ ' + h(t) + '</div>').join('') + '</div></div>';
+  }
+
+  /* Editar artículos, cantidades, precios, cupón y envío (antes de enviar). */
+  function editarPedido(p) {
+    const its = (p.items || []).map(i => Object.assign({}, i));
+    let cupCod = (p.cupon || {}).codigo || '', cupMonto = Number((p.cupon || {}).descuento) || 0, envio = Number((p.envio || {}).costo) || 0;
+    const reg = (p.envio || {}).region || (p.direccion || {}).region || '';
+    const prodsOpc = A.productos.slice().sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''))).map(x => '<option value="' + h((x.code ? x.code + ' · ' : '') + x.name) + '">').join('');
+    const subt = () => its.reduce((t, i) => t + (Number(i.precio) || 0) * (Number(i.qty) || 0), 0);
+    const pintar = (c) => {
+      const sub = subt(), tot = Math.max(0, sub - cupMonto) + envio;
+      A.$('#ep-items', c).innerHTML = its.length ? its.map((i, k) => {
+        const prod = A.productos.find(x => x.id === i.id);
+        return '<div class="ep-fila">' + (prod ? A.imgProd(prod) : '<img class="miniatura" src="' + A.SIN_FOTO + '" alt="">') +
+          '<div class="t"><b>' + h(i.name) + '</b><small>' + h(i.code || '') + (i.code ? ' · <a href="' + h(urlWeb(i.code)) + '" target="_blank" rel="noopener">ver ↗</a>' : '') + '</small></div>' +
+          '<label class="ep-n"><span>Cant.</span><input type="number" min="1" step="1" inputmode="numeric" data-k="' + k + '" data-f="qty" value="' + (Number(i.qty) || 1) + '"></label>' +
+          '<label class="ep-n"><span>Precio</span><input type="number" min="0" step="10" inputmode="numeric" data-k="' + k + '" data-f="precio" value="' + (Number(i.precio) || 0) + '"></label>' +
+          '<button class="icono-btn" data-quitar="' + k + '" aria-label="Quitar" title="Quitar">' + A.ic.basura + '</button></div>';
+      }).join('') : '<p class="tenue">Sin artículos.</p>';
+      A.$('#ep-tot', c).innerHTML = '<div class="resumen-fila"><span>Subtotal</span><span>' + A.clp(sub) + '</span></div>' +
+        (cupMonto ? '<div class="resumen-fila"><span>Cupón ' + h(cupCod) + '</span><span>−' + A.clp(cupMonto) + '</span></div>' : '') +
+        '<div class="resumen-fila"><span>Envío' + (reg ? ' · ' + h(reg) : '') + '</span><span>' + (envio ? A.clp(envio) : 'Gratis') + '</span></div>' +
+        '<div class="resumen-fila total"><span>Total</span><span>' + A.clp(tot) + '</span></div>';
+      A.$$('#ep-items input', c).forEach(inp => inp.addEventListener('change', () => {
+        const v = Math.max(inp.dataset.f === 'qty' ? 1 : 0, Math.round(Number(inp.value) || 0));
+        its[+inp.dataset.k][inp.dataset.f] = v; pintar(c);
+      }));
+      A.$$('[data-quitar]', c).forEach(b => b.addEventListener('click', () => { its.splice(+b.dataset.quitar, 1); pintar(c); }));
+    };
+    A.modal({
+      titulo: 'Editar pedido ' + (p.num ? '#' + p.num : ''), ancho: true,
+      html: '<div id="ep-items"></div>' +
+        '<div class="fila-campos" style="align-items:end"><label class="campo" style="flex:1"><span>Agregar un producto</span><input id="ep-buscar" list="ep-prods" placeholder="Escribe el código o el nombre"></label>' +
+        '<button class="btn" id="ep-agregar" style="margin-bottom:10px">Agregar</button></div><datalist id="ep-prods">' + prodsOpc + '</datalist>' +
+        '<div class="fila-campos tres" style="align-items:end"><label class="campo"><span>Cupón (código)</span><input id="ep-cup" value="' + h(cupCod) + '" autocomplete="off"></label>' +
+        '<label class="campo"><span>Descuento del cupón</span><input id="ep-cupm" type="number" min="0" step="1" inputmode="numeric" value="' + cupMonto + '"></label>' +
+        '<button class="btn" id="ep-cupcalc" style="margin-bottom:10px">Calcular descuento</button></div>' +
+        '<div class="fila-campos" style="align-items:end"><label class="campo" style="flex:1"><span>Costo de envío</span><input id="ep-env" type="number" min="0" step="10" inputmode="numeric" value="' + envio + '"></label>' +
+        '<button class="btn" id="ep-envcalc" style="margin-bottom:10px">Calcular según la región</button></div>' +
+        '<div id="ep-tot" class="ep-tot"></div>' +
+        (p.stockDescontado ? '<p class="ayuda">⚠ El stock de este pedido ya se descontó: si cambias artículos, ajusta el inventario a mano.</p>' : ''),
+      alAbrir: (c) => {
+        pintar(c);
+        A.$('#ep-agregar', c).addEventListener('click', () => {
+          const q = A.$('#ep-buscar', c).value.trim(); if (!q) return;
+          const code = q.split(' · ')[0].trim().toLowerCase();
+          const prod = A.productos.find(x => String(x.code || '').toLowerCase() === code) ||
+            A.productos.find(x => A.sinTildes((x.code || '') + ' ' + x.name).indexOf(A.sinTildes(q)) !== -1);
+          if (!prod) { A.toast('No encontré ese producto.', true); return; }
+          const ya = its.find(i => i.id === prod.id);
+          if (ya) ya.qty = (Number(ya.qty) || 0) + 1;
+          else its.push({ id: prod.id, code: prod.code || '', name: prod.name || '', precio: precioActual(prod), qty: 1 });
+          A.$('#ep-buscar', c).value = ''; pintar(c);
+        });
+        A.$('#ep-cup', c).addEventListener('input', e => { cupCod = e.target.value.trim(); });
+        A.$('#ep-cupm', c).addEventListener('change', e => { cupMonto = Math.max(0, Math.round(Number(e.target.value) || 0)); pintar(c); });
+        A.$('#ep-cupcalc', c).addEventListener('click', () => {
+          if (!cupCod) { cupMonto = 0; A.$('#ep-cupm', c).value = 0; pintar(c); return; }
+          const rv = kvCuponValidar(cupCod, A.settings, subt(), p.fecha ? new Date(p.fecha) : null, (p.cliente || {}).correo);
+          if (!rv.ok) { A.toast(rv.error + ' Puedes escribir el descuento a mano.', true); return; }
+          cupMonto = rv.descuento; A.$('#ep-cupm', c).value = cupMonto; pintar(c);
+        });
+        A.$('#ep-env', c).addEventListener('change', e => { envio = Math.max(0, Math.round(Number(e.target.value) || 0)); pintar(c); });
+        A.$('#ep-envcalc', c).addEventListener('click', () => {
+          if (!reg) { A.toast('Primero agrega la región con «Corregir» en Cliente.', true); return; }
+          envio = kvEnvioPagar((A.settings || {}).envioTarifas, reg, Math.max(0, subt() - cupMonto)); A.$('#ep-env', c).value = envio; pintar(c);
+        });
+      },
+      botones: [{ texto: 'Cancelar' }, { texto: 'Guardar cambios', clase: 'btn-primario', accion: async () => {
+        if (!its.length) { A.toast('El pedido tiene que tener al menos un artículo.', true); return false; }
+        const sub = subt();
+        const datos = {
+          items: its.map(i => ({ id: i.id, code: i.code || '', name: i.name || '', precio: Number(i.precio) || 0, qty: Number(i.qty) || 1 })),
+          subtotal: sub, cupon: (cupCod && cupMonto > 0) ? { codigo: cupCod, descuento: cupMonto } : null,
+          envio: Object.assign({}, p.envio || {}, { region: reg, costo: envio }),
+          total: Math.max(0, sub - cupMonto) + envio, editadoFecha: new Date().toISOString()
+        };
+        try { await actualizar(p.id, datos); A.toast('Pedido actualizado ✓'); } catch (e) { A.errorGuardar(e); return false; }
+      } }]
+    });
+  }
 
   function otrosPedidos(p) {
     const cli = p.cliente || {}, dir = p.direccion || {};
@@ -249,6 +380,21 @@
         !(await A.confirmar('Mercado Pago todavía no confirma este pago. ¿Lo marcas como verificado igual?', { si: 'Marcar verificado' }))) return;
       try { await descontarStock(p); await actualizar(p.id, { estado: 'verificado', verificadoFecha: new Date().toISOString() }); A.toast('Pago verificado ✓'); } catch (e) { A.errorGuardar(e); }
     },
+    async pagado(p, b) {
+      if (!(await A.confirmar('¿Ya te llegó la transferencia de ' + A.clp(p.total) + '? El pedido pasa a pagados, se descuenta el stock' + (p.num ? '' : ' y se le asigna su número (le llega el correo de confirmación)') + '.', { titulo: 'Marcar como pagado', si: 'Sí, ya pagó' }))) return;
+      b.disabled = true;
+      try {
+        await descontarStock(p);
+        const ahora = new Date().toISOString();
+        await actualizar(p.id, { estado: 'verificado', verificadoFecha: ahora, pagoEstado: 'transferencia-recibida', pagadoFecha: ahora });
+        if (!p.num) {
+          const n = await pedirNumero(Object.assign({}, p, { pagoEstado: 'transferencia-recibida' }));
+          if (n) { await actualizar(p.id, { num: n }); A.toast('Pagado ✓ · pedido #' + n + ' (le llegó el correo de confirmación)'); }
+          else A.avisar('Quedó como pagado ✓\n\nPero no se pudo asignar el número ni mandar el correo de confirmación (revisa Configuración → Notificaciones). El pedido igual quedó en «Por preparar».', 'Pagado');
+        } else A.toast('Pagado ✓');
+      } catch (e) { A.errorGuardar(e); b.disabled = false; }
+    },
+    editar(p) { editarPedido(p); },
     async preparar(p) { try { await actualizar(p.id, { estado: 'preparando', preparandoFecha: new Date().toISOString() }); A.toast('Pedido en preparación'); } catch (e) { A.errorGuardar(e); } },
     async enviado(p, b) {
       const d = datosEnvio(p); b.disabled = true;
@@ -346,7 +492,7 @@
           datosCorregidos: new Date().toISOString()
         };
         if (region !== (dir.region || '')) {
-          const envio = kvEnvioCosto(region);
+          const envio = kvEnvioPagar((A.settings || {}).envioTarifas, region, Math.max(0, Number(p.subtotal || 0) - Number((p.cupon || {}).descuento || 0)));
           const total = Math.max(0, Number(p.total || 0) - Number((p.envio || {}).costo || 0)) + envio;
           A.cerrarModal();
           if (!(await A.confirmar('Cambiaste la región. El envío pasa de ' + A.clp((p.envio || {}).costo) + ' a ' + A.clp(envio) + ', y el total de ' + A.clp(p.total) + ' a ' + A.clp(total) + '. ¿Lo dejo así?', { si: 'Sí, guardar' }))) return;
@@ -391,10 +537,40 @@
           const c = v.contacto || {};
           return '<tr><td><b>' + h(c.nombre || 'Sin nombre') + '</b><div class="tenue">' + h(c.correo) + (c.telefono ? ' · ' + h(c.telefono) : '') + '</div></td>' +
             '<td>' + (v.carritoActual || []).map(it => h(it.qty + '× ' + it.name)).join('<br>') + '</td><td class="num">' + A.clp(v.carritoTotal) + '</td>' +
-            '<td class="tenue" style="white-space:nowrap">' + h(A.hace(v.ultima || v.creada)) + '</td><td class="min">' + botonesRecuperar(v) + '</td></tr>';
+            '<td class="tenue" style="white-space:nowrap">' + h(A.hace(v.ultima || v.creada)) + '</td><td class="min">' + botonesRecuperar(v) + botonPedido(v) + '</td></tr>';
         }).join('') + '</tbody></table></div>') + '</div></div>';
     A.$$('[data-per]', vista).forEach(b => b.addEventListener('click', () => { abPeriodo = b.dataset.per; A.repintar(); }));
-  }, ['visitas']);
+    A.$$('[data-crear-pedido]', vista).forEach(b => b.addEventListener('click', () => crearDesdeCarrito(A.visitas.find(v => v.id === b.dataset.crearPedido), b)));
+  }, ['visitas', 'pedidos']);
+
+  /* Si dejó su pedido en espera (por WhatsApp) o ya lo creaste, se ve el pedido; si no, se puede crear. */
+  function pedidoDeVisita(v) {
+    return A.pedidos.find(p => (v.pedidoWhatsapp && p.pagoRef === v.pedidoWhatsapp) || (p.visitaId && p.visitaId === v.id));
+  }
+  function botonPedido(v) {
+    const p = pedidoDeVisita(v);
+    if (p) return '<a class="btn btn-chico" style="margin-top:6px" href="#/pedidos/' + p.id + '">🧾 Ver su pedido</a>';
+    return '<button class="btn btn-chico btn-primario" style="margin-top:6px" data-crear-pedido="' + h(v.id) + '">🧾 Crear pedido</button>';
+  }
+  async function crearDesdeCarrito(v, b) {
+    if (!v) return;
+    if (!(await A.confirmar('Se crea un pedido «en espera de transferencia» con lo que tenía en el carrito y sus datos. Después lo revisas: puedes agregar la dirección, el cupón y cambiar artículos.', { titulo: 'Crear pedido', si: 'Crear pedido' }))) return;
+    const c = v.contacto || {};
+    const items = (v.carritoActual || []).map(i => ({ id: i.id || '', code: i.code || '', name: i.name || '', precio: Number(i.precio) || 0, qty: Number(i.qty) || 1 }));
+    const sub = items.reduce((t, i) => t + i.precio * i.qty, 0);
+    b.disabled = true;
+    try {
+      const ref = await A.ref.pedidos.add({
+        cliente: { nombre: c.nombre || '', correo: c.correo || '', telefono: c.telefono || '' },
+        direccion: { calle: '', comuna: '', region: '' }, items: items, subtotal: sub, cupon: null,
+        envio: { region: '', costo: 0 }, total: sub, notas: '', medioPago: 'transferencia', origen: 'panel-carrito',
+        num: 0, estado: 'nuevo', fecha: new Date().toISOString(), comprobante: '', pagoEstado: 'esperando-pago', pagoRef: '', pagoId: '',
+        courier: '', tracking: '', trackingUrl: '', visitaId: v.id
+      });
+      A.toast('Pedido creado ✓ Revisa la dirección y el cupón.');
+      A.ir('pedidos/' + ref.id);
+    } catch (e) { A.errorGuardar(e); b.disabled = false; }
+  }
 
   function botonesRecuperar(v) {
     const c = v.contacto || {};

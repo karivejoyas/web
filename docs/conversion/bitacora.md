@@ -106,3 +106,13 @@ hay que subir tráfico **y** quitar fricciones.
   - Los audios se transcriben con Whisper de Groq.
   - El bot busca los modelos disponibles y aprende cuáles son rápidos; los lentos o saturados pasan al final por un rato.
   - Necesita la propiedad GROQ_KEY (console.groq.com/keys). GEMINI_KEY sigue sirviendo de respaldo.
+
+## 03-12-2026 · Pedidos por transferencia en espera
+- En la compra, al tocar «¿Prefieres pagar por transferencia? Escríbenos por WhatsApp» con los datos completos, el pedido queda guardado **en espera de transferencia** con un código (W-XXXXX) que va en el mensaje. Si toca de nuevo con el mismo carrito, no se duplica.
+- Panel → Pedidos: pestaña **«En espera»**. En cada pedido:
+  - «💰 Marcar como pagado»: pasa a pagados, descuenta el stock y asigna el número (le llega el correo de confirmación).
+  - «Editar artículos, cupón o envío»: cantidades, precios, quitar y agregar productos, recalcular cupón y envío.
+  - Cada artículo con su foto y un enlace «ver en la web».
+  - Tarjeta **«¿Cuadra todo?»**: revisa sumas, total, envío según las tarifas, cupón, precios de hoy y stock.
+- Carritos abandonados: botón **«Crear pedido»** (o «Ver su pedido» si ya lo dejó en espera).
+- Corregir datos: al cambiar de región, el envío ahora respeta el envío gratis.

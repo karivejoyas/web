@@ -45,9 +45,9 @@
   function pintarError(msg) { const e = $('#pago-error'); e.textContent = msg; e.hidden = false; e.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 
   /* Mensaje para WhatsApp con el pedido, para quien quiere pagar por transferencia. */
-  function mensajeTransferencia(total, envio) {
+  function mensajeTransferencia(total, envio, ref) {
     const f = form;
-    return '¡Hola Karivé! 💜 Quiero pagar por transferencia este pedido:\n' +
+    return '¡Hola Karivé! 💜 Quiero pagar por transferencia este pedido' + (ref ? ' (código ' + ref + ')' : '') + ':\n' +
       items.map(it => '• ' + it.qty + ' × ' + (it.p.name || '') + (it.p.code ? ' (' + it.p.code + ')' : '') + ' — ' + formatCLP(KV.precioDe(it.p) * it.qty)).join('\n') +
       (envio != null ? '\nEnvío: ' + formatCLP(envio) + ' (' + [f.comuna, f.region].filter(Boolean).join(', ') + ')' : '') +
       (cupon && descuento() ? '\nCupón ' + cupon.codigo + ': −' + formatCLP(descuento()) : '') +
@@ -172,7 +172,8 @@
     const tw = raiz.querySelector('.transf-wa');
     if (tw) tw.addEventListener('click', () => {
       const env = form.region ? kvEnvioCosto(form.region, Math.max(0, subtotal() - descuento())) : null;
-      tw.href = 'https://wa.me/' + whatsapp() + '?text=' + encodeURIComponent(mensajeTransferencia(Math.max(0, subtotal() - descuento()) + (env || 0), env));
+      const ref = pedidoEspera(env);
+      tw.href = 'https://wa.me/' + whatsapp() + '?text=' + encodeURIComponent(mensajeTransferencia(Math.max(0, subtotal() - descuento()) + (env || 0), env, ref));
     });
     raiz.querySelectorAll('[data-c]').forEach(n => n.addEventListener(n.tagName === 'SELECT' ? 'change' : 'input', () => {
       form[n.dataset.c] = n.value;
@@ -197,6 +198,38 @@
     const comp = $('#comprobante');
     if (comp) comp.addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) kvCompressPhoto(f, d => { comprobante = d; pintar(); }, 1100, 0.8); });
     $('#confirmar').addEventListener('click', enviar);
+  }
+
+  /* Quien prefiere transferencia y escribe por WhatsApp: si ya puso sus datos, el
+     pedido queda guardado «en espera de transferencia» en el panel, con un código
+     que va en el mensaje. Si vuelve a tocar el botón con el mismo carrito, no se
+     duplica. Devuelve el código (o '' si faltan datos). */
+  const ESPERA = 'kv_pedido_espera';
+  function pedidoEspera(envio) {
+    const f = form;
+    const listo = String(f.nombre || '').trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(f.correo || '').trim()) &&
+      String(f.telefono || '').trim() && String(f.direccion || '').trim() && f.region && f.comuna && envio != null;
+    if (!listo) return '';
+    const sub = subtotal(), dcto = descuento();
+    const pedido = {
+      cliente: { nombre: f.nombre.trim(), correo: f.correo.trim(), telefono: f.telefono.trim() },
+      direccion: { calle: f.direccion.trim(), comuna: f.comuna, region: f.region },
+      items: items.map(it => ({ id: it.p.id, code: it.p.code || '', name: it.p.name || '', precio: KV.precioDe(it.p), qty: it.qty })),
+      subtotal: sub, cupon: dcto > 0 ? { codigo: cupon.codigo, descuento: dcto } : null,
+      envio: { region: f.region, costo: envio }, total: Math.max(0, sub - dcto) + envio,
+      notas: (f.notas || '').trim(), medioPago: 'transferencia', origen: 'web'
+    };
+    const firma = JSON.stringify([pedido.cliente, pedido.direccion, pedido.items, pedido.cupon, pedido.envio, pedido.notas]);
+    let prev = null; try { prev = JSON.parse(localStorage.getItem(ESPERA) || 'null'); } catch (e) {}
+    if (prev && prev.firma === firma && prev.ref) return prev.ref;
+    const ref = 'W-' + Date.now().toString(36).slice(-3).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
+    try { localStorage.setItem(ESPERA, JSON.stringify({ firma: firma, ref: ref })); } catch (e) {}
+    KV.fsCrear('catalog/pedidos/items', Object.assign({}, pedido, {
+      num: 0, estado: 'nuevo', fecha: new Date().toISOString(), comprobante: '', pagoEstado: 'esperando-pago', pagoRef: ref, pagoId: '',
+      courier: '', tracking: '', trackingUrl: '' }))
+      .then(() => { if (KV.visita) KV.visita({ pedidoWhatsapp: ref }); })
+      .catch(e => { console.warn('No se pudo dejar el pedido en espera:', e); try { localStorage.removeItem(ESPERA); } catch (e2) {} });
+    return ref;
   }
 
   /* Si alcanza a escribir sus datos y no termina, el panel puede ayudarte a

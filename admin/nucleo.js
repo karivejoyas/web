@@ -470,9 +470,11 @@
   })();
 
   // ---------- conteos de la barra lateral ----------
-  A.pedidoEsNuevo = (p) => (p.estado || 'nuevo') === 'nuevo' && !(p.medioPago === 'mercadopago' && /^(esperando-pago|sin-pago|rejected|cancelled)$/.test(p.pagoEstado || ''));
+  /* Pedido «en espera»: pidió pagar por transferencia (por WhatsApp) y todavía no llega la plata. */
+  A.pedidoEnEspera = (p) => p.medioPago === 'transferencia' && p.pagoEstado === 'esperando-pago' && (p.estado || 'nuevo') === 'nuevo';
+  A.pedidoEsNuevo = (p) => (p.estado || 'nuevo') === 'nuevo' && !A.pedidoEnEspera(p) && !(p.medioPago === 'mercadopago' && /^(esperando-pago|sin-pago|rejected|cancelled)$/.test(p.pagoEstado || ''));
   function actualizarContadores() {
-    const n = A.pedidos.filter(A.pedidoEsNuevo).length;
+    const n = A.pedidos.filter(p => A.pedidoEsNuevo(p) || A.pedidoEnEspera(p)).length;
     const b = A.$('#nav-pedidos-n'); b.textContent = n; b.hidden = !n;
     const c = A.$('#campana-n'); c.textContent = n; c.hidden = !n;
     document.title = (n ? '(' + n + ') ' : '') + 'Administrador · Karivé Joyas';

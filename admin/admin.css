@@ -811,3 +811,11 @@ button.enlace{background:none;border:0;padding:0;color:var(--morado,#5B2A82);tex
   .enc-que{white-space:normal}
   .enc-acc{grid-column:1/-1;justify-content:flex-start}
 }
+
+/* editor de pedidos */
+.ep-fila{display:grid;grid-template-columns:44px 1fr 74px 96px 36px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--borde,#eee)}
+.ep-fila .miniatura{width:44px;height:44px}
+.ep-fila .t{min-width:0}.ep-fila .t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}.ep-fila .t small{color:var(--suave,#7a6b85)}
+.ep-n{display:flex;flex-direction:column;font-size:12px;color:var(--suave,#7a6b85)}.ep-n input{width:100%;min-height:36px}
+.ep-tot{margin-top:8px}
+@media (max-width:600px){.ep-fila{grid-template-columns:40px 1fr 1fr 36px;row-gap:6px}.ep-fila>.miniatura{grid-column:1;grid-row:1}.ep-fila>.t{grid-column:2/4;grid-row:1}.ep-fila>.icono-btn{grid-column:4;grid-row:1}.ep-fila>.ep-n:nth-child(3){grid-column:2;grid-row:2}.ep-fila>.ep-n:nth-child(4){grid-column:3;grid-row:2}}
