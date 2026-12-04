@@ -185,6 +185,7 @@ def ajustes_tienda():
         wa = "56" + wa
     if len(wa) >= 11:
         WA = wa
+        gen.WHATSAPP = wa   # organización, pie de las páginas antiguas y llms.txt
     ig = str(s.get("instagram") or "").strip()
     if ig:
         IG = ig if ig.startswith("http") else "https://www.instagram.com/%s/" % ig.lstrip("@").strip("/")
@@ -938,6 +939,38 @@ def pie(cols, scripts=""):
                     ('<a class="f-fila" href="mailto:%s">%s %s</a>' % (e(CORREO), REDES_ICONOS["correo"], e(CORREO)) if CORREO else ""),
            redes="".join('<a href="%s" target="_blank" rel="noopener" aria-label="%s">%s</a>' % (e(u), n, REDES_ICONOS[k]) for k, n, u in redes if u.startswith("http")),
            chat_js=('\n<script src="/estatico/chat.js?v=%s" defer></script>' % VERSION) if (TEMA.get("chat") or {}).get("activo", True) else "")
+
+
+NUMEROS_ANTIGUOS = ["56988829803"]   # WhatsApp que ya no se usa (cambiado en diciembre de 2026)
+
+
+def numero_antiguo_fuera():
+    """Si en algún texto guardado (preguntas, «Cómo comprar», páginas) quedó el WhatsApp
+    antiguo, se cambia por el de Configuración → General en todo lo publicado."""
+    cambiados = 0
+    for viejo in NUMEROS_ANTIGUOS:
+        if viejo == WA:
+            continue
+        local = viejo[2:]   # 988829803
+        formas = [(fono_bonito(viejo), fono_bonito(WA)), ("+" + viejo, "+" + WA), (viejo, WA),
+                  ("+56 9 %s %s" % (local[1:5], local[5:]), fono_bonito(WA)), ("9 %s %s" % (local[1:5], local[5:]), fono_bonito(WA)[4:])]
+        for raiz, _, archivos in os.walk(DIST):
+            for f in archivos:
+                if not f.endswith((".html", ".txt", ".json", ".js", ".xml", ".csv")):
+                    continue
+                ruta = os.path.join(raiz, f)
+                try:
+                    t = open(ruta, encoding="utf-8").read()
+                except (UnicodeDecodeError, OSError):
+                    continue
+                n = t
+                for a, b in formas:
+                    n = n.replace(a, b)
+                if n != t:
+                    open(ruta, "w", encoding="utf-8").write(n)
+                    cambiados += 1
+    if cambiados:
+        print("WhatsApp antiguo reemplazado en %d archivos" % cambiados)
 
 
 def fono_bonito(n):
@@ -1802,6 +1835,7 @@ def main():
     ajustes_respaldo()
     open(DIST + "/firma.txt", "w").write(firma_datos + "\n")
     open(DIST + "/version.txt", "w").write(VERSION)
+    numero_antiguo_fuera()
     total = sum(len(fs) for _, _, fs in os.walk(DIST))
     print("productos: %d | colecciones: %d | archivos en %s: %d" % (len(prods), len(cols), DIST, total))
 

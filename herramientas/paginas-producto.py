@@ -35,7 +35,7 @@ RAIZ = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/docu
 EXT = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "webp": "webp"}
 MARCA = "Karivé Joyas"
 CAT_GOOGLE = "Apparel & Accessories > Jewelry > Earrings"
-WHATSAPP = "56988829803"
+WHATSAPP = "56992174480"   # se reemplaza por el de Configuración → General al construir
 INSTAGRAM = "https://www.instagram.com/karive.joyas/"
 FACEBOOK = "https://www.facebook.com/karive.joyas"
 ENVIO_RM, ENVIO_RESTO = 2990, 3990          # lo mismo que cobra el carrito del catálogo
@@ -336,12 +336,17 @@ def pie(cols):
     <p><strong>{m}</strong> · Joyería artesanal hecha a mano en Santiago, Chile · Envíos a todo Chile</p>
     <p>Colecciones: {enl}</p>
     <p><a href="../">Catálogo completo</a> · <a href="../devoluciones.html">Cambios y devoluciones</a> · <a href="../privacidad.html">Privacidad</a> ·
-       <a href="{ig}" rel="noopener">Instagram</a> · <a href="{fb}" rel="noopener">Facebook</a> · <a href="https://wa.me/{w}">WhatsApp +56 9 8882 9803</a></p>
+       <a href="{ig}" rel="noopener">Instagram</a> · <a href="{fb}" rel="noopener">Facebook</a> · <a href="https://wa.me/{w}">WhatsApp {wb}</a></p>
   </footer>
 </div>
 </body>
 </html>
-""".format(m=e(MARCA), enl=enlaces, ig=INSTAGRAM, fb=FACEBOOK, w=WHATSAPP)
+""".format(m=e(MARCA), enl=enlaces, ig=INSTAGRAM, fb=FACEBOOK, w=WHATSAPP, wb=wa_bonito(WHATSAPP))
+
+
+def wa_bonito(n):
+    d = "".join(ch for ch in str(n or "") if ch.isdigit())
+    return "+56 9 %s %s" % (d[3:7], d[7:]) if len(d) == 11 and d.startswith("569") else ("+" + d if d else "")
 
 
 def organizacion():
@@ -349,11 +354,11 @@ def organizacion():
         "@type": ["Organization", "OnlineStore"], "@id": ORG_ID, "name": MARCA, "url": BASE,
         "logo": LOGO, "image": LOGO,
         "description": "Joyería artesanal hecha a mano en Santiago, Chile: aros de arcilla polimérica, argollas de cristal y charms, con base de acero. Envíos a todo Chile.",
-        "email": "karive.joyas@gmail.com", "telephone": "+56988829803",
+        "email": "karive.joyas@gmail.com", "telephone": "+" + WHATSAPP,
         "address": {"@type": "PostalAddress", "addressLocality": "Santiago", "addressRegion": "Región Metropolitana", "addressCountry": "CL"},
         "areaServed": {"@type": "Country", "name": "Chile"},
         "sameAs": [INSTAGRAM, FACEBOOK],
-        "contactPoint": {"@type": "ContactPoint", "contactType": "customer service", "telephone": "+56988829803",
+        "contactPoint": {"@type": "ContactPoint", "contactType": "customer service", "telephone": "+" + WHATSAPP,
                          "availableLanguage": "es", "areaServed": "CL"},
     }
 
@@ -731,7 +736,7 @@ def main():
               "- Sitio y catálogo: %s" % BASE,
               "- Instagram: %s (@karive.joyas)" % INSTAGRAM,
               "- Facebook: %s" % FACEBOOK,
-              "- WhatsApp: +56 9 8882 9803",
+              "- WhatsApp: %s" % wa_bonito(WHATSAPP),
               "- Envíos: a todo Chile desde Santiago ($%s Región Metropolitana, $%s resto de Chile). No hay retiro en tienda."
               % (format(ENVIO_RM, ",d").replace(",", "."), format(ENVIO_RESTO, ",d").replace(",", ".")),
               "- Pagos: Mercado Pago o transferencia.",

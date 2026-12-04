@@ -67,7 +67,7 @@
     ).indexOf(txt) !== -1));
     vista.innerHTML = '<div class="pag ancha">' +
       A.cab('Pedidos', { acciones: '<button class="btn" id="ped-exportar">' + A.ic.descargar + ' Exportar</button>' }) +
-      (!A.pubClave() && A.pubUrl() ? '<div class="nota">⚠ En <b>este</b> dispositivo no está guardada tu clave secreta, así que los correos a las clientas y la verificación de Mercado Pago no van a funcionar. <a href="#/config/notificaciones">Escríbela aquí</a> (es la misma del panel antiguo).</div>' : '') +
+      (!A.pubClave() && A.pubUrl() ? '<div class="nota">⚠ Falta guardar tu clave secreta, así que los correos de «va en camino» y la verificación de Mercado Pago no van a funcionar. <a href="#/config/notificaciones">Escríbela aquí una sola vez</a> (es la misma del panel antiguo): después sirve en todos tus equipos.</div>' : '') +
       '<div class="tarjeta">' +
         '<div class="pestanas">' + PESTANAS.map(x => {
           const n = A.pedidos.filter(x[2]).length;

@@ -118,3 +118,10 @@ hay que subir tráfico **y** quitar fricciones.
 - Corregir datos: al cambiar de región, el envío ahora respeta el envío gratis.
 - Corrección: en los pedidos pagados volvió a aparecer «📦 Empezar a preparar» (el botón «Editar» lo tapaba).
 - Si un pedido pagado queda sin número, sale un aviso con «🔢 Asignar número y mandar correo», y cuando falla se muestra el motivo exacto que devuelve el publicador.
+
+## 04-12-2026 · WhatsApp nuevo, clave única y entrega en punto Blue Express
+- WhatsApp nuevo (+56 9 9217 4480) en todas partes: sale de Configuración → General. Al construir, cualquier texto guardado con el número antiguo se cambia solo (preguntas, «Cómo comprar», páginas). También en devoluciones.html, los datos de la tienda para Google, llms.txt y los correos de web.gs.
+- Clave secreta del publicador: se escribe una vez y queda guardada en la base privada (catalog/pedidos/items/_panel); todos los equipos la usan. Si un equipo ya la tenía, la sube solo.
+- Compra: elegir «🏠 A domicilio» o «📦 Retiro en punto Blue Express» (con botón para ver puntos reales en el mapa de su comuna). Se exige dirección con calle y número, o el punto.
+- El WhatsApp de transferencia ya no se abre si faltan datos: dice qué falta. El mensaje lleva la dirección o el punto.
+- Causa de los pedidos sin número desde el 27-11: en «Karive Joyas», Código.gs (el publicador) quedó reemplazado por una copia de web.gs. El publicador está en la versión 59 del historial del proyecto.

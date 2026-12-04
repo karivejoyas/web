@@ -303,14 +303,14 @@ function webRecordatoriosSinCruce() {
     var lista = items.map(function (i) { return '• ' + (i.name || i.code) + (i.qty > 1 ? ' × ' + i.qty : ''); }).join('\n');
     var texto = 'Hola' + (nombre ? ' ' + nombre : '') + ':\n\nVimos que empezaste un pedido en karivejoyas.cl, pero el pago no alcanzó a completarse. Te dejamos lo que elegiste:\n\n' + lista +
       '\n\nTotal: ' + webPesos(p.total) + '\n\nPara terminar tu compra: ' + enlace +
-      '\n\nSi tuviste algún problema con el pago o prefieres pagar por transferencia, responde este correo o escríbenos por WhatsApp al +56 9 8882 9803.' +
+      '\n\nSi tuviste algún problema con el pago o prefieres pagar por transferencia, responde este correo o escríbenos por WhatsApp al +56 9 9217 4480.' +
       '\n\nSi ya no te interesa, no tienes que hacer nada: no volveremos a escribirte por este pedido.\n\nUn abrazo,\nKarivé Joyas · Santiago, Chile · karivejoyas.cl';
     var html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#2A1838;max-width:520px">' +
       '<p>Hola' + (nombre ? ' ' + webEsc(nombre) : '') + ':</p><p>Vimos que empezaste un pedido en karivejoyas.cl, pero el pago no alcanzó a completarse. Te dejamos lo que elegiste:</p><ul>' +
       items.map(function (i) { return '<li>' + webEsc(i.name || i.code) + (i.qty > 1 ? ' × ' + i.qty : '') + '</li>'; }).join('') + '</ul>' +
       '<p><b>Total: ' + webPesos(p.total) + '</b></p>' +
       '<p><a href="' + enlace + '" style="display:inline-block;background:#5B2A82;color:#fff;text-decoration:none;padding:12px 22px;border-radius:24px">Terminar mi compra</a></p>' +
-      '<p>Si tuviste algún problema con el pago o prefieres pagar por transferencia, responde este correo o escríbenos por WhatsApp al +56 9 8882 9803.</p>' +
+      '<p>Si tuviste algún problema con el pago o prefieres pagar por transferencia, responde este correo o escríbenos por WhatsApp al +56 9 9217 4480.</p>' +
       '<p style="color:#6B5A7B;font-size:13px">Si ya no te interesa, no tienes que hacer nada: no volveremos a escribirte por este pedido.</p>' +
       '<p>Un abrazo,<br>Karivé Joyas · Santiago, Chile · <a href="https://karivejoyas.cl" style="color:#5B2A82">karivejoyas.cl</a></p></div>';
     try {

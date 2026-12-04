@@ -27,6 +27,7 @@
   const REST = 'https://firestore.googleapis.com/v1/projects/karive-catalogo/databases/(default)/documents';
   const CATALOGO_ANTIGUO = 'https://karivejoyas.github.io/catalogo/';
   const cat = db.collection('catalog');
+  const PANEL_PRIV = '_panel';
 
   const A = window.A = {
     db: db, auth: auth, REST: REST, CATALOGO_ANTIGUO: CATALOGO_ANTIGUO, ADMIN_EMAIL: ADMIN_EMAIL,
@@ -292,7 +293,11 @@
       emitir('settings');
     }, e => console.error('settings', e)));
     escuchas.push(A.ref.pedidos.onSnapshot(s => {
-      A.pedidos = s.docs.map(d => Object.assign({ id: d.id }, d.data()));
+      // el documento «_panel» guarda ajustes privados del panel (como la clave secreta), no es un pedido
+      const priv = s.docs.find(d => d.id === PANEL_PRIV);
+      A.panelPriv = priv ? (priv.data() || {}) : {};
+      A.pedidos = s.docs.filter(d => d.id !== PANEL_PRIV).map(d => Object.assign({ id: d.id }, d.data()));
+      subirClaveLocal();
       emitir('pedidos');
       if (A.sincronizarSeguimiento) setTimeout(A.sincronizarSeguimiento, 2000);   // «Mi pedido» en la web
     }, e => console.error('pedidos', e)));
@@ -482,11 +487,25 @@
 
   // ---------- publicador (Apps Script: correos y Mercado Pago) ----------
   A.pubUrl = () => String(A.settings.igPubUrl || '').trim();
+  /* Clave secreta del publicador: se escribe UNA vez y queda guardada en la base, en
+     un documento privado (catalog/pedidos/items/_panel, que solo lee el panel con tu
+     sesión). Así todos tus equipos la usan sin volver a escribirla. */
   A.pubClave = function () {
     try { const c = localStorage.getItem('kv_pub_clave'); if (c) return c.trim(); } catch (e) {}
-    return String(A.settings.igPubClave || '').trim();
+    return String((A.panelPriv || {}).pubClave || A.settings.igPubClave || '').trim();
   };
-  A.guardarPubClave = function (c) { try { localStorage.setItem('kv_pub_clave', String(c || '').trim()); } catch (e) {} };
+  A.guardarPubClave = function (c) {
+    c = String(c || '').trim();
+    try { localStorage.setItem('kv_pub_clave', c); } catch (e) {}
+    if (c) A.ref.pedidos.doc(PANEL_PRIV).set({ pubClave: c, actualizado: new Date().toISOString() }, { merge: true }).catch(e => console.warn('No se pudo guardar la clave en la base:', e));
+  };
+  // si este equipo ya la tenía guardada y la base no, se sube sola (una vez)
+  let claveSubida = false;
+  function subirClaveLocal() {
+    if (claveSubida || (A.panelPriv || {}).pubClave) return;
+    let c = ''; try { c = (localStorage.getItem('kv_pub_clave') || '').trim(); } catch (e) {}
+    if (c) { claveSubida = true; A.guardarPubClave(c); }
+  }
   A.publicador = async function (cuerpo) {
     const url = A.pubUrl();
     if (!url) throw new Error('Falta la dirección del publicador (Configuración → Notificaciones).');

@@ -136,8 +136,8 @@
       '<div class="tarjeta"><div class="tarjeta-cab"><h2>Correos automáticos</h2></div><div class="tarjeta-c">' +
         '<p class="ayuda">Los correos («recibimos tu pedido», «tu pedido va en camino», el regalo de bienvenida) y el pago con Mercado Pago pasan por tu script de Google (el «publicador»).</p>' +
         '<label class="campo"><span>Dirección del publicador</span><input id="cn-url" value="' + h(A.pubUrl()) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
-        '<label class="campo"><span>Clave secreta en este dispositivo</span><input id="cn-clave" type="password" value="' + h(A.pubClave()) + '" autocomplete="off"><small>Es la misma del panel antiguo. Se guarda solo en este navegador (no en la base), así que hay que escribirla una vez en cada computador o celular.</small></label>' +
-        (A.pubClave() ? '<div class="nota ok">✓ Este dispositivo tiene la clave guardada.</div>' : '<div class="nota">⚠ Sin la clave no salen los correos de envío ni se puede verificar Mercado Pago desde aquí.</div>') +
+        '<label class="campo"><span>Clave secreta</span><input id="cn-clave" type="password" value="' + h(A.pubClave()) + '" autocomplete="off"><small>Es la misma del panel antiguo. Se escribe una sola vez: queda guardada en tu base privada y la usan todos tus computadores y celulares donde entres al panel.</small></label>' +
+        (A.pubClave() ? '<div class="nota ok">✓ La clave está guardada para todos tus equipos.</div>' : '<div class="nota">⚠ Falta la clave: sin ella no salen los correos de «va en camino» ni se puede verificar Mercado Pago. Escríbela una vez aquí.</div>') +
       '</div></div>');
     formulario(vista, () => ({ url: A.$('#cn-url', vista).value.trim(), clave: A.$('#cn-clave', vista).value.trim() }), async (v) => {
       if (v.url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(v.url)) { A.avisar('La dirección debería empezar con https://script.google.com/'); return false; }

@@ -13,7 +13,7 @@
   const raiz = $('#pago');
   if (!raiz || !window.KV) return;
   const PEND = 'kv_pedido_pendiente';
-  const form = { nombre: '', correo: '', telefono: '', direccion: '', region: '', comuna: '', notas: '' };
+  const form = { nombre: '', correo: '', telefono: '', direccion: '', region: '', comuna: '', notas: '', entrega: 'domicilio', punto: '' };
   try { Object.assign(form, JSON.parse(localStorage.getItem('kv_datos_compra') || '{}')); } catch (e) {}
   let medio = 'mercadopago', comprobante = null, cupon = null, cuponTxt = '', cuponErr = '', enviando = false, correoAvisado = '';
   let A = {}, items = [];
@@ -40,7 +40,35 @@
   }
   const subtotal = () => items.reduce((s, it) => s + KV.precioDe(it.p) * it.qty, 0);
   const descuento = () => { if (!cupon) return 0; const r = kvCuponValidar(cupon.codigo, A, subtotal(), null, form.correo); return r.ok ? r.descuento : 0; };
-  const whatsapp = () => { const m = String(A.whatsapp || '+56988829803').match(/\d+/g); return m ? m.join('') : '56988829803'; };
+  const whatsapp = () => { const m = String(A.whatsapp || '+56992174480').match(/\d+/g); return m ? m.join('') : '56992174480'; };
+
+  /* Dirección donde se despacha: la casa, o el punto Blue Express donde retira. */
+  const esPunto = () => form.entrega === 'punto';
+  const calleFinal = () => esPunto() ? '📦 Retiro en punto Blue Express: ' + String(form.punto || '').trim() : String(form.direccion || '').trim();
+  /* Revisa que estén todos los datos para despachar. Devuelve el problema o ''. */
+  function faltaDato() {
+    const f = form;
+    if (!String(f.nombre || '').trim()) return 'Escribe tu nombre y apellido.';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(f.correo || '').trim())) return 'Revisa tu correo electrónico.';
+    if (String(f.telefono || '').replace(/\D/g, '').length < 8) return 'Escribe tu teléfono (con 9 dígitos).';
+    if (!f.region) return 'Elige tu región para calcular el envío.';
+    if (!f.comuna) return 'Elige tu comuna.';
+    if (esPunto()) {
+      const pt = String(f.punto || '').trim();
+      if (pt.length < 8 || !/[a-záéíóúñ]{3,}/i.test(pt)) return 'Escribe el punto Blue Express donde vas a retirar (nombre y dirección del punto). Puedes buscarlo con el botón «Ver puntos Blue Express en mi comuna».';
+    } else {
+      const d = String(f.direccion || '').trim();
+      if (!d) return 'Escribe tu dirección exacta (calle, número y depto o casa).';
+      if (!/[a-záéíóúñ]{3,}/i.test(d)) return 'Escribe el nombre de la calle en tu dirección.';
+      if (!/\d|s\/n|sin n[uú]mero/i.test(d)) return 'A tu dirección le falta el número de la calle (por ejemplo «Av. Grecia 1234»). Si no tiene número, escribe «s/n».';
+    }
+    return '';
+  }
+
+  function urlPuntos() {
+    const lugar = [form.comuna, form.region === 'Metropolitana de Santiago' ? 'Santiago' : form.region].filter(Boolean).join(', ');
+    return 'https://www.google.com/maps/search/' + encodeURIComponent('Punto Blue Express ' + (lugar || 'Chile'));
+  }
 
   function pintarError(msg) { const e = $('#pago-error'); e.textContent = msg; e.hidden = false; e.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 
@@ -50,6 +78,7 @@
     return '¡Hola Karivé! 💜 Quiero pagar por transferencia este pedido' + (ref ? ' (código ' + ref + ')' : '') + ':\n' +
       items.map(it => '• ' + it.qty + ' × ' + (it.p.name || '') + (it.p.code ? ' (' + it.p.code + ')' : '') + ' — ' + formatCLP(KV.precioDe(it.p) * it.qty)).join('\n') +
       (envio != null ? '\nEnvío: ' + formatCLP(envio) + ' (' + [f.comuna, f.region].filter(Boolean).join(', ') + ')' : '') +
+      (calleFinal() ? '\nDirección: ' + calleFinal() : '') +
       (cupon && descuento() ? '\nCupón ' + cupon.codigo + ': −' + formatCLP(descuento()) : '') +
       '\nTotal: ' + formatCLP(total) + (f.nombre ? '\n\nMi nombre: ' + f.nombre : '');
   }
@@ -102,7 +131,15 @@
         '<div class="doble">' + campo('correo', 'Correo electrónico *', 'email', ' autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" placeholder="tucorreo@ejemplo.cl" required') +
         campo('telefono', 'Teléfono *', 'tel', ' autocomplete="tel" placeholder="+56 9 1234 5678" required') + '</div>' +
         '<h2 style="margin-top:14px">Envío</h2>' + (courier() ? '<div class="envio-con">' + courier('Despachamos a todo Chile con') + '</div>' : '') +
-        campo('direccion', 'Dirección (calle, número, depto) *', 'text', ' autocomplete="address-line1" placeholder="Ej: Av. Grecia 1234, depto 56…" required') +
+        '<div class="entrega-op" role="radiogroup" aria-label="Cómo recibes tu pedido">' +
+          '<button type="button" role="radio" aria-checked="' + !esPunto() + '" class="' + (esPunto() ? '' : 'activo') + '" data-entrega="domicilio">🏠 A domicilio</button>' +
+          '<button type="button" role="radio" aria-checked="' + esPunto() + '" class="' + (esPunto() ? 'activo' : '') + '" data-entrega="punto">📦 Retiro en punto Blue Express</button></div>' +
+        (esPunto()
+          ? campo('punto', 'Punto Blue Express donde retiras *', 'text', ' placeholder="Nombre y dirección del punto (ej: Punto Blue, Av. Grecia 1234)" required') +
+            '<a class="btn btn-2 btn-chico buscar-punto" target="_blank" rel="noopener" href="' + urlPuntos() + '">🔍 Ver puntos Blue Express en mi comuna</a>' +
+            '<small class="nota" style="display:block;margin:6px 0 10px">Elige tu región y comuna (aquí abajo) y busca en el mapa un punto Blue Express que exista cerca de ti. Te avisamos cuando tu pedido llegue al punto.</small>'
+          : campo('direccion', 'Dirección exacta (calle, número, depto o casa) *', 'text', ' autocomplete="address-line1" placeholder="Ej: Av. Grecia 1234, depto 56…" required') +
+            '<small class="nota" style="display:block;margin:-4px 0 10px">Revisa que esté completa: con esta dirección despachamos.</small>') +
         '<div class="doble"><label class="campo"><span>Región *</span><select data-c="region" name="region"><option value="">Elige tu región</option>' +
           KV_REGIONES.map(r => '<option value="' + escapeHtml(r) + '"' + (form.region === r ? ' selected' : '') + '>' + escapeHtml(r === 'Metropolitana de Santiago' ? 'Metropolitana (RM)' : r) + ' · ' + (kvEnvioCosto(r, neto) ? formatCLP(kvEnvioCosto(r, neto)) : 'envío gratis') + '</option>').join('') + '</select></label>' +
         '<label class="campo"><span>Comuna *</span><select data-c="comuna" name="comuna"' + (comunas.length ? '' : ' disabled') + '><option value="">' + (comunas.length ? 'Elige tu comuna' : 'Primero la región') + '</option>' +
@@ -170,7 +207,9 @@
     if (correoIn) correoIn.addEventListener('change', () => { if (cupon) pintar(); });
     // el mensaje de WhatsApp se arma al tocarlo, con lo último que se escribió
     const tw = raiz.querySelector('.transf-wa');
-    if (tw) tw.addEventListener('click', () => {
+    if (tw) tw.addEventListener('click', (ev) => {
+      const falta = faltaDato();
+      if (falta) { ev.preventDefault(); pintarError('Para pagar por transferencia primero completa tus datos de envío: ' + falta); return; }
       const env = form.region ? kvEnvioCosto(form.region, Math.max(0, subtotal() - descuento())) : null;
       const ref = pedidoEspera(env);
       tw.href = 'https://wa.me/' + whatsapp() + '?text=' + encodeURIComponent(mensajeTransferencia(Math.max(0, subtotal() - descuento()) + (env || 0), env, ref));
@@ -180,8 +219,14 @@
       try { localStorage.setItem('kv_datos_compra', JSON.stringify(form)); } catch (e) {}
       guardarContacto();
       if (n.dataset.c === 'region') { if (kvComunasDe(n.value).indexOf(form.comuna) < 0) form.comuna = ''; pintar(); }
+      const bp = raiz.querySelector('.buscar-punto'); if (bp) bp.href = urlPuntos();
     }));
     raiz.querySelectorAll('[data-medio]').forEach(b => b.addEventListener('click', () => { medio = b.dataset.medio; pintar(); }));
+    raiz.querySelectorAll('[data-entrega]').forEach(b => b.addEventListener('click', () => {
+      form.entrega = b.dataset.entrega;
+      try { localStorage.setItem('kv_datos_compra', JSON.stringify(form)); } catch (e) {}
+      pintar();
+    }));
     const cp = $('#copiar-transf');
     if (cp) cp.addEventListener('click', () => {
       const t = kvTransferencia(A);
@@ -207,13 +252,11 @@
   const ESPERA = 'kv_pedido_espera';
   function pedidoEspera(envio) {
     const f = form;
-    const listo = String(f.nombre || '').trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(f.correo || '').trim()) &&
-      String(f.telefono || '').trim() && String(f.direccion || '').trim() && f.region && f.comuna && envio != null;
-    if (!listo) return '';
+    if (faltaDato() || envio == null) return '';
     const sub = subtotal(), dcto = descuento();
     const pedido = {
       cliente: { nombre: f.nombre.trim(), correo: f.correo.trim(), telefono: f.telefono.trim() },
-      direccion: { calle: f.direccion.trim(), comuna: f.comuna, region: f.region },
+      direccion: { calle: calleFinal(), comuna: f.comuna, region: f.region },
       items: items.map(it => ({ id: it.p.id, code: it.p.code || '', name: it.p.name || '', precio: KV.precioDe(it.p), qty: it.qty })),
       subtotal: sub, cupon: dcto > 0 ? { codigo: cupon.codigo, descuento: dcto } : null,
       envio: { region: f.region, costo: envio }, total: Math.max(0, sub - dcto) + envio,
@@ -250,15 +293,10 @@
   async function enviar() {
     if (enviando) return;
     const f = form;
-    if (!f.nombre.trim()) return pintarError('Escribe tu nombre.');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.correo.trim())) return pintarError('Revisa tu correo electrónico.');
+    const falta = faltaDato();
+    if (falta) return pintarError(falta);
     const sug = kvCorreoOjo(f.correo);
     if (sug && correoAvisado !== f.correo.trim()) { correoAvisado = f.correo.trim(); return pintarError('¿Quisiste poner ' + sug + '? Si tu correo está bien, vuelve a tocar el botón: ahí te llega tu pedido.'); }
-    if (!f.telefono.trim()) return pintarError('Escribe tu teléfono.');
-    if (!f.direccion.trim()) return pintarError('Escribe tu dirección.');
-    if (!/\d|s\/n|sin n[uú]mero/i.test(f.direccion)) return pintarError('A tu dirección le falta el número de la calle (por ejemplo «Av. Grecia 1234»). Si no tiene número, escribe «s/n».');
-    if (!f.region) return pintarError('Elige tu región para calcular el envío.');
-    if (!f.comuna) return pintarError('Elige tu comuna.');
     const conTarjeta = medio === 'mercadopago' && kvMercadoPago(A).activo;
     if (!conTarjeta && !comprobante) return pintarError('Adjunta el comprobante de tu transferencia para confirmar el pedido.');
     const url = String(A.igPubUrl || '').trim();
@@ -270,7 +308,7 @@
     const sub = subtotal(), dcto = descuento(), envio = kvEnvioCosto(f.region, Math.max(0, sub - dcto));
     const pedido = {
       cliente: { nombre: f.nombre.trim(), correo: f.correo.trim(), telefono: f.telefono.trim() },
-      direccion: { calle: f.direccion.trim(), comuna: f.comuna, region: f.region },
+      direccion: { calle: calleFinal(), comuna: f.comuna, region: f.region },
       items: items.map(it => ({ id: it.p.id, code: it.p.code || '', name: it.p.name || '', precio: KV.precioDe(it.p), qty: it.qty })),
       subtotal: sub, cupon: dcto > 0 ? { codigo: cupon.codigo, descuento: dcto } : null,
       envio: { region: f.region, costo: envio }, total: Math.max(0, sub - dcto) + envio,

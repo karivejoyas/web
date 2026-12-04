@@ -732,3 +732,8 @@ h2.con-ig{display:flex;align-items:center;gap:12px}
 @media (hover:hover){.coleccion:hover .coleccion-foto video{transform:scale(1.04)}}
 /* en el celular la cabecera no participa en la transición entre páginas (Safari del iPhone la recortaba) */
 @media (max-width:767px){.cabecera{view-transition-name:none}}
+/* entrega: a domicilio o retiro en punto Blue Express */
+.entrega-op{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 12px}
+.entrega-op button{min-height:46px;border:1.5px solid var(--lila);border-radius:12px;background:#fff;color:var(--tinta);font:inherit;font-size:14px;padding:8px 10px;cursor:pointer;line-height:1.25}
+.entrega-op button.activo{border-color:var(--morado);background:#F3ECF9;font-weight:600}
+.buscar-punto{display:inline-flex;align-items:center;margin:-2px 0 0}
