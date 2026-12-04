@@ -55,7 +55,7 @@
     if (!f.comuna) return 'Elige tu comuna.';
     if (esPunto()) {
       const pt = String(f.punto || '').trim();
-      if (pt.length < 8 || !/[a-záéíóúñ]{3,}/i.test(pt)) return 'Escribe el punto Blue Express donde vas a retirar (nombre y dirección del punto). Puedes buscarlo con el botón «Ver puntos Blue Express en mi comuna».';
+      if (pt.length < 8 || !/[a-záéíóúñ]{3,}/i.test(pt)) return 'Escribe el punto Blue Express donde vas a retirar (nombre y dirección del punto). Puedes buscarlo con el botón «Buscar mi punto en Blue Express».';
     } else {
       const d = String(f.direccion || '').trim();
       if (!d) return 'Escribe tu dirección exacta (calle, número y depto o casa).';
@@ -65,10 +65,8 @@
     return '';
   }
 
-  function urlPuntos() {
-    const lugar = [form.comuna, form.region === 'Metropolitana de Santiago' ? 'Santiago' : form.region].filter(Boolean).join(', ');
-    return 'https://www.google.com/maps/search/' + encodeURIComponent('Punto Blue Express ' + (lugar || 'Chile'));
-  }
+  // buscador oficial de Blue Express (puntos y lockers actuales)
+  function urlPuntos() { return 'https://www.blue.cl/lockers-puntos/encuentra-tu-punto'; }
 
   function pintarError(msg) { const e = $('#pago-error'); e.textContent = msg; e.hidden = false; e.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 
@@ -136,8 +134,8 @@
           '<button type="button" role="radio" aria-checked="' + esPunto() + '" class="' + (esPunto() ? 'activo' : '') + '" data-entrega="punto">📦 Retiro en punto Blue Express</button></div>' +
         (esPunto()
           ? campo('punto', 'Punto Blue Express donde retiras *', 'text', ' placeholder="Nombre y dirección del punto (ej: Punto Blue, Av. Grecia 1234)" required') +
-            '<a class="btn btn-2 btn-chico buscar-punto" target="_blank" rel="noopener" href="' + urlPuntos() + '">🔍 Ver puntos Blue Express en mi comuna</a>' +
-            '<small class="nota" style="display:block;margin:6px 0 10px">Elige tu región y comuna (aquí abajo) y busca en el mapa un punto Blue Express que exista cerca de ti. Te avisamos cuando tu pedido llegue al punto.</small>'
+            '<a class="btn btn-2 btn-chico buscar-punto" target="_blank" rel="noopener" href="' + urlPuntos() + '">🔍 Buscar mi punto en Blue Express</a>' +
+            '<small class="nota" style="display:block;margin:6px 0 10px">Se abre el buscador oficial de Blue Express: escribe tu comuna, elige un punto o locker y copia aquí su nombre y dirección. Te avisamos cuando tu pedido llegue.</small>'
           : campo('direccion', 'Dirección exacta (calle, número, depto o casa) *', 'text', ' autocomplete="address-line1" placeholder="Ej: Av. Grecia 1234, depto 56…" required') +
             '<small class="nota" style="display:block;margin:-4px 0 10px">Revisa que esté completa: con esta dirección despachamos.</small>') +
         '<div class="doble"><label class="campo"><span>Región *</span><select data-c="region" name="region"><option value="">Elige tu región</option>' +
