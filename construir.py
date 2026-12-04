@@ -1424,7 +1424,7 @@ def producto(p, cols):
     if p["hay"] and tope is not None and 0 < tope <= 3:
         stock_txt, stock_cls = ("¡Queda solo 1!" if tope == 1 else "¡Quedan solo %d!" % tope), "stock pocas"
     precio = pesos(p["vigente"]) + (("<s>%s</s>" % pesos(p["precio"])) if p["rebajado"] else "")
-    wa_txt = gen.urllib.parse.quote("¡Hola Karivé! Me interesan los %s (%s) 💜" % (p["nombre"], p["codigo"]))
+    wa_txt = gen.urllib.parse.quote("¡Hola Karivé! Me interesan los %s (%s) ♡\n%sp/%s.html" % (p["nombre"], p["codigo"], SITIO, p["codigo"]))
     h += """<div class="envoltura">
 <nav class="migas" aria-label="Estás en"><ol><li><a href="/">Inicio</a></li><li><a href="/c/{cs}.html">{cn}</a></li><li aria-current="page">{nom}</li></ol></nav>
 <article class="ficha" data-ficha="{id}">

@@ -44,7 +44,7 @@
 
   /* Dirección donde se despacha: la casa, o el punto Blue Express donde retira. */
   const esPunto = () => form.entrega === 'punto';
-  const calleFinal = () => esPunto() ? '📦 Retiro en punto Blue Express: ' + String(form.punto || '').trim() : String(form.direccion || '').trim();
+  const calleFinal = () => esPunto() ? 'Retiro en punto Blue Express: ' + String(form.punto || '').trim() : String(form.direccion || '').trim();
   /* Revisa que estén todos los datos para despachar. Devuelve el problema o ''. */
   function faltaDato() {
     const f = form;
@@ -72,13 +72,24 @@
 
   /* Mensaje para WhatsApp con el pedido, para quien quiere pagar por transferencia. */
   function mensajeTransferencia(total, envio, ref) {
-    const f = form;
-    return '¡Hola Karivé! 💜 Quiero pagar por transferencia este pedido' + (ref ? ' (código ' + ref + ')' : '') + ':\n' +
-      items.map(it => '• ' + it.qty + ' × ' + (it.p.name || '') + (it.p.code ? ' (' + it.p.code + ')' : '') + ' — ' + formatCLP(KV.precioDe(it.p) * it.qty)).join('\n') +
-      (envio != null ? '\nEnvío: ' + formatCLP(envio) + ' (' + [f.comuna, f.region].filter(Boolean).join(', ') + ')' : '') +
-      (calleFinal() ? '\nDirección: ' + calleFinal() : '') +
-      (cupon && descuento() ? '\nCupón ' + cupon.codigo + ': −' + formatCLP(descuento()) : '') +
-      '\nTotal: ' + formatCLP(total) + (f.nombre ? '\n\nMi nombre: ' + f.nombre : '');
+    const f = form, base = location.origin || 'https://karivejoyas.cl';
+    const lineas = ['¡Hola Karivé! ✨ Quiero pagar por transferencia este pedido' + (ref ? ' (código ' + ref + ')' : '') + ':', ''];
+    items.forEach(it => {
+      lineas.push('• ' + it.qty + ' × ' + (it.p.name || '') + (it.p.code ? ' (' + it.p.code + ')' : '') + ' — ' + formatCLP(KV.precioDe(it.p) * it.qty));
+      if (it.p.code) lineas.push('   Ver: ' + base + '/p/' + encodeURIComponent(it.p.code) + '.html');
+    });
+    lineas.push('', 'Subtotal: ' + formatCLP(subtotal()));
+    if (cupon && descuento()) lineas.push('Cupón ' + cupon.codigo + ': −' + formatCLP(descuento()));
+    if (envio != null) lineas.push('Envío: ' + (envio ? formatCLP(envio) : 'gratis'));
+    lineas.push('Total: ' + formatCLP(total), '', 'Mis datos:');
+    if (f.nombre) lineas.push('Nombre: ' + String(f.nombre).trim());
+    if (f.correo) lineas.push('Correo: ' + String(f.correo).trim());
+    if (f.telefono) lineas.push('Teléfono: ' + String(f.telefono).trim());
+    lineas.push('Entrega: ' + (esPunto() ? 'retiro en punto Blue Express' : 'a domicilio'));
+    if (calleFinal()) lineas.push((esPunto() ? 'Punto: ' : 'Dirección: ') + (esPunto() ? String(f.punto || '').trim() : calleFinal()));
+    if (f.comuna || f.region) lineas.push('Comuna: ' + [f.comuna, f.region].filter(Boolean).join(', '));
+    if (String(f.notas || '').trim()) lineas.push('Nota: ' + String(f.notas).trim());
+    return kvWaTexto(lineas.join('\n'));
   }
 
   // Mercado Pago, las tarjetas que acepta y las empresas de envío (Personalizar → Pago y envíos)
@@ -366,7 +377,7 @@
       '<div class="ok-num">' + (num ? 'Pedido #' + num : '¡Listo!') + '</div>' +
       '<p>¡Gracias por tu compra! 💜 Te enviamos un correo de confirmación.<br>Cuando verifiquemos el pago preparamos tu pedido y te avisamos cuando vaya en camino.</p>' +
       (num ? '<p>Puedes ver en qué va tu pedido cuando quieras en <a href="/mi-pedido.html?n=' + encodeURIComponent(num) + (form.correo ? '&c=' + encodeURIComponent(form.correo.trim()) : '') + '"><b>Mi pedido</b></a> (con tu número y tu correo).</p>' : '') +
-      '<p><a class="btn btn-wa" href="https://wa.me/' + whatsapp() + '?text=' + encodeURIComponent(txt) + '">Avisar también por WhatsApp</a></p>' +
+      '<p><a class="btn btn-wa" href="https://wa.me/' + whatsapp() + '?text=' + encodeURIComponent(kvWaTexto(txt)) + '">Avisar también por WhatsApp</a></p>' +
       '<a class="btn btn-2" href="/">Volver al inicio</a></div>';
   }
 

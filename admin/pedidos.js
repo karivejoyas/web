@@ -597,7 +597,7 @@
     const msg = 'Hola ' + nombre + ' 💜 Soy de Karivé Joyas. Vi que dejaste esto en tu carrito:\n\n' + lista + '\n\n¿Te ayudo a terminar tu compra? Quedan poquitas unidades ✨' + gancho;
     const tel = String(c.telefono || '').replace(/[^0-9]/g, '');
     let s = '<div style="display:flex;gap:6px">';
-    if (tel) s += '<a class="btn btn-chico" target="_blank" rel="noopener" href="https://wa.me/' + (tel.length <= 9 ? '56' + tel : tel) + '?text=' + encodeURIComponent(msg) + '">WhatsApp</a>';
+    if (tel) s += '<a class="btn btn-chico" target="_blank" rel="noopener" href="https://wa.me/' + (tel.length <= 9 ? '56' + tel : tel) + '?text=' + encodeURIComponent(kvWaTexto(msg)) + '">WhatsApp</a>';
     s += '<a class="btn btn-chico" href="mailto:' + h(c.correo) + '?subject=' + encodeURIComponent('Se te quedó algo en el carrito 💜 Karivé Joyas') + '&body=' + encodeURIComponent(msg) + '">Correo</a></div>';
     return s;
   }
