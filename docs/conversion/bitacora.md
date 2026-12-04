@@ -126,3 +126,4 @@ hay que subir tráfico **y** quitar fricciones.
 - El WhatsApp de transferencia ya no se abre si faltan datos: dice qué falta. El mensaje lleva la dirección o el punto.
 - Causa de los pedidos sin número desde el 27-11: en «Karive Joyas», Código.gs (el publicador) quedó reemplazado por una copia de web.gs. El publicador está en la versión 59 del historial del proyecto.
 - WhatsApp: los mensajes ya no llevan emojis que WhatsApp de computador rompe («�»); se cambian por ♡ ✨ (kvWaTexto en comun.js). El pedido por transferencia manda todos los datos (nombre, correo, teléfono, entrega, dirección o punto, comuna, nota), subtotal, cupón, envío y total, y bajo cada aro el enlace a su página. «Consultar por WhatsApp» en cada producto también manda el enlace.
+- Colecciones y tienda: los aros más nuevos (por fecha en que se subieron) aparecen primero; el orden manual del panel solo desempata. En la tienda siguen agrupados por colección.

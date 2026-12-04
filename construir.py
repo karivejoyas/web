@@ -362,7 +362,8 @@ def cargar():
         p["repetido"] = conteo[gen.sin_tildes(p["nombre"])] > 1
     cols = []
     for cid, ic in sorted(info.items(), key=lambda kv: kv[1].get("orden", 99)):
-        vis = sorted([p for p in prods if p["cat"] == cid and p["hay"]], key=lambda p: p["orden"])
+        # lo más nuevo primero (fecha en que se subió el aro); el orden manual del panel solo desempata
+        vis = sorted(sorted([p for p in prods if p["cat"] == cid and p["hay"]], key=lambda p: p["orden"]), key=lambda p: p["creado"], reverse=True)
         if vis:
             ic.update({"id": cid, "slug": gen.slug(ic["nombre"]), "_prods": vis})
             cols.append(ic)
@@ -1269,7 +1270,9 @@ def portada(prods, cols, mas_vistos, img_cols, ig_pubs=()):
 
 
 def tienda(prods, cols):
-    vis = sorted([p for p in prods if p["hay"]], key=lambda p: (cols.index(next(c for c in cols if c["id"] == p["cat"])) if any(c["id"] == p["cat"] for c in cols) else 99, p["orden"]))
+    # tienda: agrupada por colección y, dentro de cada una, lo más nuevo primero
+    vis = sorted(sorted(sorted([p for p in prods if p["hay"]], key=lambda p: p["orden"]), key=lambda p: p["creado"], reverse=True),
+                 key=lambda p: cols.index(next(c for c in cols if c["id"] == p["cat"])) if any(c["id"] == p["cat"] for c in cols) else 99)
     jsonld = {"@context": "https://schema.org", "@graph": [
         gen.organizacion(),
         {"@type": "CollectionPage", "@id": SITIO + "tienda/", "url": SITIO + "tienda/", "name": "Tienda · " + MARCA, "isPartOf": {"@id": SITIO + "#sitio"},
