@@ -73,7 +73,7 @@
   /* Mensaje para WhatsApp con el pedido, para quien quiere pagar por transferencia. */
   function mensajeTransferencia(total, envio, ref) {
     const f = form, base = location.origin || 'https://karivejoyas.cl';
-    const lineas = ['¡Hola Karivé! ✨ Quiero pagar por transferencia este pedido' + (ref ? ' (código ' + ref + ')' : '') + ':', ''];
+    const lineas = ['¡Hola Karivé! Quiero pagar por transferencia este pedido' + (ref ? ' (código ' + ref + ')' : '') + ':', ''];
     items.forEach(it => {
       lineas.push('• ' + it.qty + ' × ' + (it.p.name || '') + (it.p.code ? ' (' + it.p.code + ')' : '') + ' — ' + formatCLP(KV.precioDe(it.p) * it.qty));
       if (it.p.code) lineas.push('   Ver: ' + base + '/p/' + encodeURIComponent(it.p.code) + '.html');
@@ -171,10 +171,11 @@
         '<div class="error-caja" id="pago-error" hidden></div>' +
         '<button type="button" class="btn btn-1 btn-bloque" id="confirmar" style="margin-top:14px"' + (enviando ? ' disabled' : '') + '>' +
           (enviando ? 'Enviando…' : conTarjeta ? 'Pagar ' + formatCLP(total) + ' con tarjeta' : 'Confirmar pedido por ' + formatCLP(total)) + '</button>' +
+        '<p class="seguir-abajo"><a href="/tienda/">← Seguir comprando</a></p>' +
         (conTarjeta ? '<p class="pago-seguro">🔒 Pago protegido por Mercado Pago: los datos de tu tarjeta los ingresas en Mercado Pago, no en esta web.</p>' : '') +
         '<p class="nota" style="margin-top:10px">Al comprar aceptas nuestra <a href="/devoluciones.html">política de cambios</a> (no hay cambios ni devoluciones por arrepentimiento; si hay un problema, lo vemos contigo) y la <a href="/privacidad.html">de privacidad</a>.</p>' +
       '</div>' +
-      '<aside class="pago-caja"><h2>Tu pedido</h2>' +
+      '<aside class="pago-caja"><div class="pedido-cab"><h2>Tu pedido</h2><a class="seguir-comprando" href="/tienda/">← Seguir comprando</a></div>' +
         items.map(filaItem).join('') +
         '<div class="cupon"><input id="cupon" placeholder="Código de descuento" value="' + escapeHtml(cuponTxt) + '" autocomplete="off">' +
           (cupon ? '<button type="button" class="btn btn-2" id="cupon-quitar">Quitar</button>' : '<button type="button" class="btn btn-2" id="cupon-aplicar">Aplicar</button>') + '</div>' +

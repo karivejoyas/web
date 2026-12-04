@@ -135,14 +135,13 @@ function KV_PRODUCTOS_INICIALES() {
 }
 
 /* Texto para los enlaces de WhatsApp (wa.me): WhatsApp de computador rompe los emojis
-   «nuevos» (fuera del plano básico, como 💜 o 📦) y los muestra como «�». Se cambian por
-   símbolos clásicos que sí se ven (♡ ✨ ✔) y el resto se quita. */
+   que llegan por el enlace (💜, ✨, 📦…) y los muestra como «�». Se quitan todos; las
+   letras con tilde, la ñ, «•», «×» y «—» sí llegan bien. */
 function kvWaTexto(t) {
-  const cambio = { '💜': '♡', '💛': '♡', '💖': '♡', '🩷': '♡', '💕': '♡', '🥰': '♡', '😍': '♡', '🎁': '', '📦': '', '🚚': '', '👋': '', '🛍': '', '🛒': '' };
   return String(t == null ? '' : t)
-    .replace(/[\u{1F000}-\u{1FFFF}]️?/gu, (c) => (c.replace('️', '') in cambio ? cambio[c.replace('️', '')] : ''))
-    .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
-    .replace(/[ \t]+\n/g, '\n').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '');
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[\u{1F000}-\u{1FFFF}\u{10000}-\u{10FFFF}️‍⃣]/gu, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').replace(/ ([!?.,:])/g, '$1');
 }
 function formatCLP(n) {
   const v = Number(n) || 0;

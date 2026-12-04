@@ -36,7 +36,7 @@
     res.innerHTML = '<div class="mp-caja"><div class="mp-cab"><h2>Pedido #' + esc(p.num) + '</h2>' + (p.total ? '<span>' + pesos(p.total) + '</span>' : '') + '</div>' +
       '<ol class="mp-pasos">' + pasos + '</ol>' + envio +
       (items ? '<h3>Lo que pediste</h3><ul class="mp-items">' + items + '</ul>' : '') +
-      '<p class="mp-nota">¿Dudas con tu pedido? <a href="https://wa.me/' + esc(raiz.dataset.wa || '') + '?text=' + encodeURIComponent(kvWaTexto('Hola Karivé ♡ Te escribo por mi pedido #' + p.num)) + '">Escríbenos por WhatsApp</a>.</p></div>';
+      '<p class="mp-nota">¿Dudas con tu pedido? <a href="https://wa.me/' + esc(raiz.dataset.wa || '') + '?text=' + encodeURIComponent(kvWaTexto('Hola Karivé, te escribo por mi pedido #' + p.num)) + '">Escríbenos por WhatsApp</a>.</p></div>';
   }
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();

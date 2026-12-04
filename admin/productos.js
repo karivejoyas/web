@@ -32,10 +32,12 @@
     const of = kvPrecioOferta(p);
     return of && of < p.price ? A.clp(of) + ' <s class="tenue">' + A.clp(p.price) + '</s>' : A.clp(p.price);
   }
-  function codigoSiguiente(catId, sinId) {
-    const cat = A.colecciones().find(c => c.id === catId);
-    const otros = A.productos.filter(p => p.id !== sinId);
-    return ((cat && cat.prefijo) || 'PR') + '-' + String(kvNextNumCat(otros, catId)).padStart(3, '0');
+  /* Código único del producto (KV-001, KV-002…): no depende de la colección y no cambia
+     aunque el producto se mueva. Los productos antiguos conservan el suyo (FL-013, OT-020…),
+     porque con ese código están su página, Google y el catálogo de Meta. */
+  function codigoSiguiente() {
+    const max = A.productos.reduce((m, p) => { const x = /^KV-?(\d+)$/i.exec(String(p.code || '').trim()); return x ? Math.max(m, +x[1]) : m; }, 0);
+    return 'KV-' + String(max + 1).padStart(3, '0');
   }
   function ordenFinal(catId, sinId) {
     const ords = A.productos.filter(p => p.category === catId && p.id !== sinId).map(p => Number(p.order) || 0);
@@ -107,14 +109,14 @@
     const ids = [...elegidos];
     if (acc === 'ninguno') { elegidos.clear(); A.repintar(); return; }
     if (acc === 'coleccion') {
-      const r = await A.modal({ titulo: 'Cambiar de colección', html: '<p class="ayuda">Cada producto se va al final de la colección nueva, con el código que le corresponda (igual que en el panel antiguo).</p><label class="campo"><span>Colección</span><select id="lt-col">' +
+      const r = await A.modal({ titulo: 'Cambiar de colección', html: '<p class="ayuda">Cada producto se va a la colección nueva y <b>conserva su código</b> (así su página, Google y Meta no cambian).</p><label class="campo"><span>Colección</span><select id="lt-col">' +
         A.colecciones().map(c => '<option value="' + h(c.id) + '">' + h(c.nombre) + '</option>').join('') + '</select></label>',
         botones: [{ texto: 'Cancelar' }, { texto: 'Cambiar ' + ids.length, clase: 'btn-primario', accion: (c) => A.$('#lt-col', c).value }] });
       if (!r) return;
       const lote = A.db.batch(); const locales = [];
       ids.forEach(id => {
         const p = A.productos.find(x => x.id === id); if (!p || p.category === r) return;
-        const cambios = { category: r, code: codigoSiguiente(r, id), order: ordenFinal(r, id) };
+        const cambios = { category: r, order: ordenFinal(r, id) };
         Object.assign(p, cambios); locales.push([id, cambios]);
         lote.update(A.ref.items.doc(id), cambios);
       });
@@ -173,7 +175,7 @@
           (desc ? '<div class="nota info">Hay un descuento general de −' + desc.pct + '% activo' + (desc.hasta ? ' hasta el ' + h(desc.hasta) : '') + ': en la web se cobra el menor de los dos.</div>' : '') +
         '</div></div>' +
         '<div class="tarjeta"><div class="tarjeta-cab"><h2>Inventario</h2></div><div class="tarjeta-c">' +
-          '<label class="campo"><span>Código (SKU)</span><input id="pf-codigo" value="' + h(nuevo ? codigoSiguiente(orig.category) : orig.code || '') + '" style="max-width:200px;text-transform:uppercase"><small>Se asigna solo según la colección. Cámbialo solo si sabes lo que haces.</small></label>' +
+          '<label class="campo"><span>Código (SKU)</span><input id="pf-codigo" value="' + h(nuevo ? codigoSiguiente(orig.category) : orig.code || '') + '" style="max-width:200px;text-transform:uppercase"><small>Código único: se asigna solo y no cambia aunque lo muevas de colección.</small></label>' +
           A.interruptor('pf-ctrl', ctrl, 'Controlar cantidad') +
           '<label class="campo" id="pf-cant-c"' + (ctrl ? '' : ' hidden') + '><span>Unidades disponibles</span><input id="pf-cant" inputmode="numeric" value="' + (ctrl ? kvStockCantidad(orig) : '') + '" style="max-width:140px"><small>Al llegar a 0 se muestra «Agotado». Se descuenta solo al verificar el pago de un pedido.</small></label>' +
         '</div></div>' +
@@ -221,11 +223,9 @@
     $('pf-ctrl').addEventListener('change', () => { $('pf-cant-c').hidden = !$('pf-ctrl').checked; if ($('pf-ctrl').checked && $('pf-cant').value === '') $('pf-cant').value = 1; });
     $('pf-col').addEventListener('change', () => {
       const c = $('pf-col').value;
-      if (c === orig.category && !nuevo) { $('pf-codigo').value = orig.code || ''; $('pf-col-nota').hidden = true; return; }
-      const cod = codigoSiguiente(c, orig.id);
-      $('pf-codigo').value = cod;
-      $('pf-col-nota').hidden = nuevo;
-      $('pf-col-nota').textContent = 'Se irá al final de la colección y su código pasará a ' + cod + '.';
+      if (c === orig.category || nuevo) { $('pf-col-nota').hidden = true; return; }
+      $('pf-col-nota').hidden = false;
+      $('pf-col-nota').textContent = 'Se irá a la colección «' + A.nombreCol(c) + '» y conserva su código ' + (orig.code || '') + '.';
     });
     const usarFoto = async (f) => {
       if (!f) return;
@@ -423,7 +423,7 @@
           '<div class="foto-prod" id="cf-img" role="button" tabindex="0" style="aspect-ratio:4/5">' + (orig.imagen || imgTema() ? '<img id="cf-img-el" src="' + h(imgCol(orig)) + '" alt="" style="object-fit:cover">' : '<div class="sin">' + A.ic.subir + '<br>Subir imagen</div>') + '</div>' +
           '<p class="ayuda mt" style="margin:8px 0 0">Es la foto de la tarjeta de la colección en la portada de la web nueva. Se guarda en Archivos, así no ocupa espacio en la configuración. El catálogo antiguo mantiene su foto.</p>' +
         '</div></div>' +
-        '<div class="tarjeta tarjeta-c"><label class="campo" style="margin:0"><span>Código de los productos</span><input id="cf-pref" value="' + h(orig.prefijo || '') + '" maxlength="4" placeholder="CO" style="max-width:110px;text-transform:uppercase;letter-spacing:.1em"><small>2 a 4 letras. Los productos nuevos de esta colección se numeran así: ' + h((orig.prefijo || 'XX') + '-001') + '.</small></label></div>' +
+        '<div class="tarjeta tarjeta-c"><label class="campo" style="margin:0"><span>Código de los productos</span><input id="cf-pref" value="' + h(orig.prefijo || '') + '" maxlength="4" placeholder="CO" style="max-width:110px;text-transform:uppercase;letter-spacing:.1em"><small>Ya no se usa para numerar: los productos nuevos llevan un código único (KV-001, KV-002…) que no cambia aunque los muevas de colección.</small></label></div>' +
       '</div></div></div>';
     pintarOrden();
 
