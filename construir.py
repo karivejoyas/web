@@ -324,7 +324,7 @@ def precio_vigente(precio, oferta, pct):
 
 def cargar():
     info = gen.colecciones()
-    campos = ["code", "name", "price", "priceOffer", "stock", "cantidad", "detail", "category", "order", "photo", "color", "descripcion"]
+    campos = ["code", "name", "price", "priceOffer", "stock", "cantidad", "detail", "category", "order", "photo", "color", "descripcion", "codigoAntiguo"]
     docs = gen.documentos("catalog/products/items", campos)
     if len(docs) < 20:
         sys.exit("Solo llegaron %d productos. Se aborta sin publicar nada." % len(docs))
@@ -354,6 +354,7 @@ def cargar():
             "hay": p0.get("stock") is True, "cantidad": p0.get("cantidad"), "orden": p0.get("order") or 0,
             "ruta": ruta, "dim": gen.medidas(ruta), "color": str(p0.get("color") or "").strip() or gen.color_de(p0.get("name")),
             "actualizado": (doc.get("updateTime") or "")[:10], "creado": doc.get("createTime") or "",
+            "antiguo": str(p0.get("codigoAntiguo") or "").strip().upper(),
         })
     conteo = {}
     for p in prods:
@@ -1376,6 +1377,27 @@ def coleccion(c, cols):
     escribir(ruta, h)
 
 
+def redirecciones_antiguas(prods):
+    """Los productos pasaron a códigos únicos KV-XXX. Su página antigua (/p/FL-016.html,
+    enlazada desde Google, Instagram o pedidos anteriores) lleva sola a la nueva."""
+    actuales = {p["codigo"] for p in prods}
+    n = 0
+    for p in prods:
+        viejo = p.get("antiguo") or ""
+        if not viejo or viejo == p["codigo"] or viejo in actuales or not re.match(r"^[A-ZÑ]{1,5}-?\d{1,5}$", viejo):
+            continue
+        nueva = "/p/%s.html" % p["codigo"]
+        escribir("/p/%s.html" % viejo,
+                 '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>%s | %s</title>'
+                 '<link rel="canonical" href="%s"><meta name="robots" content="noindex, follow">'
+                 '<meta http-equiv="refresh" content="0; url=%s"><script>location.replace(%s + location.search + location.hash)</script></head>'
+                 '<body><p>Este aro ahora está en <a href="%s">%s</a>.</p></body></html>'
+                 % (e(p["nombre"]), e(MARCA), e(SITIO + nueva.lstrip("/")), e(nueva), json.dumps(nueva), e(nueva), e(SITIO + nueva.lstrip("/"))))
+        n += 1
+    if n:
+        print("páginas antiguas que redirigen al código nuevo: %d" % n)
+
+
 def producto(p, cols):
     col = p["col"]
     ruta = p["url"]
@@ -1831,6 +1853,7 @@ def main():
         coleccion(c, cols)
     for p in prods:
         producto(p, cols)
+    redirecciones_antiguas(prods)
     paginas_texto(cols)
     guias(cols)
     archivos_buscadores(prods, cols)

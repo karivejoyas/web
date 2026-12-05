@@ -39,6 +39,33 @@
     const max = A.productos.reduce((m, p) => { const x = /^KV-?(\d+)$/i.exec(String(p.code || '').trim()); return x ? Math.max(m, +x[1]) : m; }, 0);
     return 'KV-' + String(max + 1).padStart(3, '0');
   }
+  const esKV = (c) => /^KV-\d{3,}$/.test(String(c || '').trim());
+
+  /* Una sola vez: todos los productos pasan a KV-001, KV-002… del más antiguo al más nuevo.
+     Cada uno guarda su código anterior (codigoAntiguo) para que su página vieja redirija. */
+  async function pasarATodosKV(b) {
+    const pend = A.productos.filter(p => !esKV(p.code));
+    if (!pend.length) return;
+    if (!(await A.confirmar('Se cambian los códigos de ' + pend.length + ' productos a KV-001, KV-002… (del más antiguo al más nuevo) y desde ahí no se pueden cambiar más.\n\n' +
+      '• Las páginas con el código antiguo llevan solas a la nueva.\n• Los pedidos anteriores conservan el código con que se vendieron.\n• En Meta y Google los productos se actualizan con el código nuevo en la próxima lectura del catálogo.', { titulo: 'Pasar a códigos KV', si: 'Pasar todos a KV' }))) return;
+    b.disabled = true; b.textContent = 'Cambiando…';
+    const usados = new Set(A.productos.filter(p => esKV(p.code)).map(p => +String(p.code).slice(3)));
+    let n = 0;
+    const sig = () => { do { n++; } while (usados.has(n)); return 'KV-' + String(n).padStart(3, '0'); };
+    const orden = pend.slice().sort((a, b2) => String(a.creado || '').localeCompare(String(b2.creado || '')) || String(a.code || '').localeCompare(String(b2.code || ''), 'es', { numeric: true }));
+    const cambios = orden.map(p => [p, { code: sig(), codigoAntiguo: String(p.code || '').toUpperCase() }]);
+    try {
+      for (let i = 0; i < cambios.length; i += 400) {
+        const lote = A.db.batch();
+        cambios.slice(i, i + 400).forEach(([p, c]) => lote.update(A.ref.items.doc(p.id), c));
+        await lote.commit();
+        cambios.slice(i, i + 400).forEach(([p, c]) => { Object.assign(p, c); A.productoLocal(p.id, c); });
+      }
+      A.toast(cambios.length + ' productos con código KV ✓ La web se publica en unos minutos.');
+      A.repintar();
+    } catch (e) { A.errorGuardar(e); A.cargarProductos(); b.disabled = false; b.textContent = 'Pasar todos a códigos KV'; }
+  }
+
   function ordenFinal(catId, sinId) {
     const ords = A.productos.filter(p => p.category === catId && p.id !== sinId).map(p => Number(p.order) || 0);
     return (ords.length ? Math.max.apply(null, ords) : 0) + 1;
@@ -56,7 +83,7 @@
     const cols = A.colecciones();
     const pest = PEST.find(x => x[0] === filtro.pest) || PEST[0];
     const t = A.sinTildes(filtro.txt);
-    let lista = A.productos.filter(pest[2]).filter(p => (!filtro.col || p.category === filtro.col) && (!t || A.sinTildes(p.name + ' ' + p.code + ' ' + (p.detail || '')).indexOf(t) !== -1));
+    let lista = A.productos.filter(pest[2]).filter(p => (!filtro.col || p.category === filtro.col) && (!t || A.sinTildes(p.name + ' ' + p.code + ' ' + (p.codigoAntiguo || '') + ' ' + (p.detail || '')).indexOf(t) !== -1));
     const posCol = (p) => { const i = cols.findIndex(c => c.id === p.category); return i < 0 ? 99 : i; };
     const ord = {
       manual: (a, b) => posCol(a) - posCol(b) || (Number(a.order) || 0) - (Number(b.order) || 0),
@@ -71,6 +98,7 @@
     [...elegidos].forEach(id => { if (!A.productos.some(p => p.id === id)) elegidos.delete(id); });
 
     vista.innerHTML = '<div class="pag ancha">' +
+      (A.productos.some(p => !esKV(p.code)) ? '<div class="nota">🔢 Tus productos todavía tienen códigos por colección (FL-013, OT-020…). Pásalos <b>una sola vez</b> a códigos únicos KV-001, KV-002… que nunca cambian. Las páginas antiguas seguirán funcionando: llevan solas a la nueva. <button class="btn btn-chico btn-primario" id="pr-kv" style="margin-left:6px">Pasar todos a códigos KV</button></div>' : '') +
       A.cab('Productos', { acciones: '<button class="btn" id="pr-exportar">' + A.ic.descargar + ' Exportar</button><button class="btn" id="pr-recargar" title="Volver a leer los productos (por si subiste algo con el bot)">↻ Actualizar</button><a class="btn btn-primario" href="#/productos/nuevo">Agregar producto</a>' }) +
       '<div class="tarjeta">' +
         '<div class="pestanas">' + PEST.map(x => '<button class="pestana' + (x === pest ? ' activa' : '') + '" data-pest="' + x[0] + '">' + x[1] + '<span class="n">' + A.productos.filter(x[2]).length + '</span></button>').join('') + '</div>' +
@@ -98,6 +126,7 @@
     if (todos) todos.addEventListener('change', () => { lista.forEach(p => todos.checked ? elegidos.add(p.id) : elegidos.delete(p.id)); A.repintar(); });
     A.$$('[data-lote]', vista).forEach(b => b.addEventListener('click', () => accionLote(b.dataset.lote)));
     A.$('#pr-recargar', vista).addEventListener('click', () => { A.cargarProductos().then(() => A.toast('Productos actualizados')); });
+    if (A.$('#pr-kv', vista)) A.$('#pr-kv', vista).addEventListener('click', (ev) => pasarATodosKV(ev.currentTarget));
     A.$('#pr-exportar', vista).addEventListener('click', () => {
       const filas = [['Código', 'Nombre', 'Medida', 'Colección', 'Precio', 'Precio oferta', 'Visible', 'Cantidad']];
       lista.forEach(p => filas.push([p.code, p.name, p.detail || '', A.nombreCol(p.category), p.price || 0, p.priceOffer || '', visible(p) ? 'Sí' : 'No', kvStockCantidad(p) ?? '']));
@@ -175,7 +204,7 @@
           (desc ? '<div class="nota info">Hay un descuento general de −' + desc.pct + '% activo' + (desc.hasta ? ' hasta el ' + h(desc.hasta) : '') + ': en la web se cobra el menor de los dos.</div>' : '') +
         '</div></div>' +
         '<div class="tarjeta"><div class="tarjeta-cab"><h2>Inventario</h2></div><div class="tarjeta-c">' +
-          '<label class="campo"><span>Código (SKU)</span><input id="pf-codigo" value="' + h(nuevo ? codigoSiguiente(orig.category) : orig.code || '') + '" style="max-width:200px;text-transform:uppercase"><small>Código único: se asigna solo y no cambia aunque lo muevas de colección.</small></label>' +
+          '<label class="campo"><span>Código</span><input id="pf-codigo" value="' + h(nuevo ? codigoSiguiente(orig.category) : orig.code || '') + '" readonly tabindex="-1" style="max-width:200px;background:#F4EEF6;cursor:not-allowed"><small>Código único: se asigna solo y no se puede cambiar' + (orig.codigoAntiguo ? ' · antes era ' + h(orig.codigoAntiguo) : '') + '.</small></label>' +
           A.interruptor('pf-ctrl', ctrl, 'Controlar cantidad') +
           '<label class="campo" id="pf-cant-c"' + (ctrl ? '' : ' hidden') + '><span>Unidades disponibles</span><input id="pf-cant" inputmode="numeric" value="' + (ctrl ? kvStockCantidad(orig) : '') + '" style="max-width:140px"><small>Al llegar a 0 se muestra «Agotado». Se descuenta solo al verificar el pago de un pedido.</small></label>' +
         '</div></div>' +

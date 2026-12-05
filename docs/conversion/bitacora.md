@@ -130,3 +130,4 @@ hay que subir tráfico **y** quitar fricciones.
 - WhatsApp: se quitan todos los emojis de los mensajes por enlace (WhatsApp de computador también rompía ✨).
 - Finalizar compra: enlace «← Seguir comprando» junto a «Tu pedido» y bajo el botón de pagar.
 - Códigos de producto únicos: los nuevos son KV-001, KV-002… (no dependen de la colección) y al mover un producto de colección conserva su código. Los antiguos (FL-013, OT-020…) se mantienen porque con ellos están su página, Google y el catálogo de Meta.
+- Códigos KV para todos: en Productos aparece una sola vez el botón «Pasar todos a códigos KV» (KV-001… del más antiguo al más nuevo; cada uno guarda su codigoAntiguo). El código ya no se puede editar en el formulario. Las páginas /p/CODIGO-ANTIGUO.html redirigen solas a la nueva (sin indexar).

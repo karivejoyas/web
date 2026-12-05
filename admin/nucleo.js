@@ -338,7 +338,7 @@
     if ('arrayValue' in v) return (v.arrayValue.values || []).map(fsValor);
     return null;
   };
-  const CAMPOS_PROD = ['code', 'name', 'price', 'priceOffer', 'stock', 'cantidad', 'detail', 'category', 'order', 'foco', 'focoMovil'];
+  const CAMPOS_PROD = ['code', 'name', 'price', 'priceOffer', 'stock', 'cantidad', 'detail', 'category', 'order', 'foco', 'focoMovil', 'codigoAntiguo'];
   let cargandoProd = null;
   A.cargarProductos = function () {
     if (cargandoProd) return cargandoProd;
